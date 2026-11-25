@@ -45,14 +45,15 @@
         "seq_block" "case_statement" "specify_block"))
     (c
      . ("function_definition" "struct_specifier" "enum_specifier"
-        "compound_statement" "preproc_if" "preproc_ifdef"))
+        "compound_statement" "preproc_if" "preproc_ifdef" "declaration"))
     (cpp
      . ("function_definition" "class_specifier" "struct_specifier"
         "enum_specifier" "compound_statement" "namespace_definition"
-        "preproc_if" "preproc_ifdef"))
+        "preproc_if" "preproc_ifdef" "declaration"))
     (rust
      . ("function_item" "impl_item" "struct_item" "enum_item"
-        "trait_item" "block" "match_expression" "mod_item" "macro_definition"))
+        "trait_item" "block" "match_expression" "mod_item" "macro_definition"
+        "let_declaration"))
     (toml
      . ("table" "table_array_element"))
     (yaml
@@ -60,7 +61,7 @@
     (python
      . ("function_definition" "class_definition" "decorated_definition"
         "if_statement" "while_statement" "for_statement"
-        "try_statement" "with_statement" "dictionary" "list"))
+        "try_statement" "with_statement" "dictionary" "list" "assignment"))
     (bash
      . ("function_definition" "compound_statement" "c_style_for_statement"
         "for_statement" "while_statement" "if_statement" "case_statement"))
@@ -69,22 +70,28 @@
     (javascript
      . ("function_declaration" "method_definition" "class_declaration"
         "arrow_function" "statement_block" "object" "switch_statement"
-        "if_statement" "for_statement" "while_statement" "try_statement"))
+        "if_statement" "for_statement" "while_statement" "try_statement"
+        "variable_declaration" "lexical_declaration" "assignment_expression"))
     (typescript
      . ("function_declaration" "method_definition" "class_declaration"
         "arrow_function" "statement_block" "object" "switch_statement"
-        "if_statement" "for_statement" "while_statement" "try_statement"))
+        "if_statement" "for_statement" "while_statement" "try_statement"
+        "variable_declaration" "lexical_declaration" "assignment_expression"))
     (tsx
      . ("function_declaration" "method_definition" "class_declaration"
         "arrow_function" "statement_block" "object" "switch_statement"
-        "if_statement" "for_statement" "while_statement" "try_statement"))
+        "if_statement" "for_statement" "while_statement" "try_statement"
+        "variable_declaration" "lexical_declaration" "assignment_expression"))
     (go
      . ("function_declaration" "method_declaration" "type_declaration"
         "block" "select_statement" "communication_case" "expression_case"
         "type_case" "for_statement" "if_statement"))
     (lua
      . ("function_declaration" "for_statement" "while_statement"
-        "repeat_statement" "if_statement" "table_constructor")))
+        "repeat_statement" "if_statement" "do_statement"
+        "table_constructor" "variable_declaration"
+        "assignment_statement" "return_statement"
+        "function_call" "field" "comment")))
   "Alist mapping treesit language symbols to lists of foldable AST node type names.")
 
 ;; ----------------------------------------------------------------------
