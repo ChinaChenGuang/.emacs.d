@@ -34,10 +34,7 @@
   :init
   (apheleia-global-mode +1))
 
-;; 5. Tree-sitter AST 代码折叠 (现代语法树折叠引擎，替代陈旧 yafolding)
-(require 'init-fold)
-
-;; 6. Sidebar & Code Map: 全局函数/标题侧边栏
+;; 5. Sidebar & Code Map: 全局函数/标题侧边栏
 (use-package imenu-list
   :ensure nil
   :bind (("C-c i" . imenu-list-smart-toggle)
