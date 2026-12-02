@@ -11,9 +11,10 @@
 ;; - 非 Tree-sitter 环境优雅回退至 Emacs 原生内置的 hideshow (hs-minor-mode)
 ;;   以及针对于配置文件的 [section] 结构化表头折叠。
 ;;
-;; 快捷键映射（全局统一）：
-;;   C-c RET / C-c <return> : 智能折叠 / 展开当前代码块或语法节点 (DWIM)
-;;   C-c Y                  : 一键折叠 / 展开全文件所有顶级定义
+;; 快捷键映射（全局统一，完整兼容原 yafolding-mode 按键）：
+;;   C-c C-<return> / C-c RET / C-<return> : 智能折叠 / 展开当前代码块 (DWIM)
+;;   C-c Y / C-M-<return>                  : 一键折叠 / 展开全文件所有顶级定义
+;;   C-S-<return> / C-c C-S-<return>       : 一键折叠外层父语法块
 ;;
 
 (require 'treesit nil t)
@@ -31,18 +32,38 @@
 (defvar my/ts-fold-node-types-alist
   '((verilog
      . ("module_declaration" "interface_declaration" "package_declaration"
-        "class_declaration" "class_method" "class_constructor_declaration"
-        "task_declaration" "function_declaration"
+        "program_declaration" "class_declaration" "class_method"
+        "class_constructor_declaration" "task_declaration" "function_declaration"
         "always_construct" "initial_construct" "final_construct"
-        "generate_region" "conditional_generate_construct" "loop_generate_construct"
-        "seq_block" "case_statement" "specify_block"))
+        "generate_region" "conditional_generate_construct"
+        "loop_generate_construct" "generate_block"
+        "seq_block" "par_block" "case_statement" "case_item"
+        "conditional_statement" "loop_statement" "specify_block"
+        "module_instantiation" "hierarchical_instance" "parameter_value_assignment"
+        "parameter_port_list" "list_of_port_declarations"
+        "data_declaration" "type_declaration"
+        "local_parameter_declaration" "parameter_declaration"
+        "continuous_assign" "assignment_pattern" "concatenation"
+        "subroutine_call_statement" "property_declaration" "sequence_declaration"
+        "covergroup_declaration" "clocking_declaration" "checker_declaration"
+        "constraint_declaration" "modport_declaration" "block_comment"))
     (systemverilog
      . ("module_declaration" "interface_declaration" "package_declaration"
-        "class_declaration" "class_method" "class_constructor_declaration"
-        "task_declaration" "function_declaration"
+        "program_declaration" "class_declaration" "class_method"
+        "class_constructor_declaration" "task_declaration" "function_declaration"
         "always_construct" "initial_construct" "final_construct"
-        "generate_region" "conditional_generate_construct" "loop_generate_construct"
-        "seq_block" "case_statement" "specify_block"))
+        "generate_region" "conditional_generate_construct"
+        "loop_generate_construct" "generate_block"
+        "seq_block" "par_block" "case_statement" "case_item"
+        "conditional_statement" "loop_statement" "specify_block"
+        "module_instantiation" "hierarchical_instance" "parameter_value_assignment"
+        "parameter_port_list" "list_of_port_declarations"
+        "data_declaration" "type_declaration"
+        "local_parameter_declaration" "parameter_declaration"
+        "continuous_assign" "assignment_pattern" "concatenation"
+        "subroutine_call_statement" "property_declaration" "sequence_declaration"
+        "covergroup_declaration" "clocking_declaration" "checker_declaration"
+        "constraint_declaration" "modport_declaration" "block_comment"))
     (c
      . ("function_definition" "struct_specifier" "enum_specifier"
         "compound_statement" "preproc_if" "preproc_ifdef" "declaration"))
@@ -109,12 +130,20 @@
              ;; 通用启发式 AST 类型识别
              (string-match-p "\\(block\\|statement\\|declaration\\|definition\\|table\\|array\\|object\\)" type))))))
 
+(defun my/ts-fold--find-target-and-error (node lang)
+  "Find closest foldable node from NODE for LANG and flag any crossed ERROR.
+Returns (TARGET . CROSSED-ERROR)."
+  (let ((curr node)
+        (crossed-error nil))
+    (while (and curr (not (my/ts-fold--node-foldable-p curr lang)))
+      (when (equal (treesit-node-type curr) "ERROR")
+        (setq crossed-error t))
+      (setq curr (treesit-node-parent curr)))
+    (cons curr crossed-error)))
+
 (defun my/ts-fold--find-target-node (node lang)
   "Find the closest foldable ancestor or NODE itself for language LANG."
-  (let ((curr node))
-    (while (and curr (not (my/ts-fold--node-foldable-p curr lang)))
-      (setq curr (treesit-node-parent curr)))
-    curr))
+  (car (my/ts-fold--find-target-and-error node lang)))
 
 (defun my/ts-fold--get-range (node)
   "Calculate (BEG . END) for folding NODE.
@@ -170,6 +199,72 @@ Keeps the header line visible and folds up to the start of the next section."
           (cons beg end))))))
 
 ;; ----------------------------------------------------------------------
+;; 2.2 缩进块兜底：yafolding 风格缩进块识别（用于预处理宏/语法片段/ERROR区域）
+;; ----------------------------------------------------------------------
+(defun my/fold--blank-line-p ()
+  "Return non-nil if current line contains only whitespace."
+  (save-excursion
+    (beginning-of-line)
+    (looking-at-p "^[ \t]*$")))
+
+(defun my/fold--find-non-blank-line (step)
+  "Move by STEP (-1 or 1) lines until a non-blank line is found.
+Return non-nil if a non-blank line was found."
+  (let ((found nil))
+    (while (and (not found)
+                (= (forward-line step) 0))
+      (unless (my/fold--blank-line-p)
+        (setq found t)))
+    found))
+
+(defun my/fold--get-indent-block-bounds ()
+  "Get (BEG . END) for folding the indentation block around point.
+Used as a yafolding-style fallback when Tree-sitter finds no AST block
+or encounters an ERROR subtree."
+  (save-excursion
+    (beginning-of-line)
+    (let ((header-pos nil))
+      ;; 1. 若当前非空行的下一非空行缩进更深，则当前行本身即为块头
+      (unless (my/fold--blank-line-p)
+        (let ((curr-indent (current-indentation))
+              (curr-bol (point)))
+          (when (save-excursion
+                  (and (my/fold--find-non-blank-line 1)
+                       (> (current-indentation) curr-indent)))
+            (setq header-pos curr-bol))))
+      ;; 2. 否则向上寻找缩进更浅的最近非空行作为块头
+      (unless header-pos
+        (let ((ref-indent
+               (if (not (my/fold--blank-line-p))
+                   (current-indentation)
+                 (save-excursion
+                   (cond
+                    ((my/fold--find-non-blank-line 1) (current-indentation))
+                    ((my/fold--find-non-blank-line -1) (current-indentation))
+                    (t 0))))))
+          (when (> ref-indent 0)
+            (let ((searching t))
+              (while (and searching (= (forward-line -1) 0))
+                (when (and (not (my/fold--blank-line-p))
+                           (< (current-indentation) ref-indent))
+                  (setq header-pos (point)
+                        searching nil)))))))
+      ;; 3. 从块头向下扫描所有缩进更深的行，忽略中间空行
+      (when header-pos
+        (goto-char header-pos)
+        (let ((header-indent (current-indentation))
+              (beg (line-end-position))
+              (last-body-end nil)
+              (scanning t))
+          (while (and scanning (not (eobp)) (= (forward-line 1) 0))
+            (unless (my/fold--blank-line-p)
+              (if (> (current-indentation) header-indent)
+                  (setq last-body-end (line-end-position))
+                (setq scanning nil))))
+          (when (and last-body-end (> last-body-end beg))
+            (cons beg last-body-end)))))))
+
+;; ----------------------------------------------------------------------
 ;; 3. Overlay 管理与视觉呈现
 ;; ----------------------------------------------------------------------
 (defun my/ts-fold--open-overlay (ov)
@@ -216,22 +311,27 @@ Bound to C-c RET / C-c <return>."
     (if ovs
         ;; A. 如果当前行已有折叠：展开
         (mapc #'delete-overlay ovs)
-      ;; B. 处于 Tree-sitter 模式：AST 精确折叠
+      ;; B. 处于 Tree-sitter 模式：AST 精确折叠（遇到缺失节点或 ERROR 时自动回退缩进块折叠）
       (if (and (fboundp 'treesit-parser-list)
                (treesit-parser-list))
           (let* ((node (treesit-node-at (point)))
                  (lang (treesit-language-at (point)))
-                 (target (my/ts-fold--find-target-node node lang)))
-            (if target
-                (let ((range (my/ts-fold--get-range target)))
-                  (if range
-                      (progn
-                        (my/ts-fold--make-overlay (car range) (cdr range))
-                        ;; 若光标落在被折叠的区域内，则将光标拉回到表头行末
-                        (when (> (point) (car range))
-                          (goto-char (car range))))
-                    (message "该语法节点只有单行，无需折叠")))
-              (message "未在光标处找到可折叠的语法块")))
+                 (match (my/ts-fold--find-target-and-error node lang))
+                 (target (car match))
+                 (crossed-error (cdr match))
+                 (range (if (and target (not crossed-error))
+                            (my/ts-fold--get-range target)
+                          (or (my/fold--get-indent-block-bounds)
+                              (and target (my/ts-fold--get-range target))))))
+            (if range
+                (progn
+                  (my/ts-fold--make-overlay (car range) (cdr range))
+                  ;; 若光标落在被折叠的区域内，则将光标拉回到表头行末
+                  (when (> (point) (car range))
+                    (goto-char (car range))))
+              (if target
+                  (message "该语法节点只有单行，无需折叠")
+                (message "未在光标处找到可折叠的语法块"))))
         ;; C. 传统模式兜底
         (cond
          ;; C1. conf-mode / conf-toml-mode 等配置模式：依据 [section] 表头精准折叠
