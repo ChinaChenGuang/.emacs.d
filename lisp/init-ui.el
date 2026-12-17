@@ -128,6 +128,55 @@
   ;; Corrects (and improves) org-mode's native fontification.
   (doom-themes-org-config))
 
+;; 6.1 注释视觉增强: 所有注释统一浅背景色 + 斜体 (适配 GUI 与终端)
+(defvar my/comment-bg-dark "#383432"
+  "Subtle warm dark background color for comments under dark themes.")
+
+(defvar my/comment-bg-light "#ebdbb2"
+  "Subtle warm light background color for comments under light themes.")
+
+(defun my/apply-comment-style (&rest _)
+  "Apply subtle background and italic slant to all comment faces.
+Also prevents non-comment UI faces from inheriting the comment background."
+  (let ((bg (if (eq (frame-parameter nil 'background-mode) 'light)
+                my/comment-bg-light
+              my/comment-bg-dark)))
+    (dolist (face '(font-lock-comment-face
+                    font-lock-comment-delimiter-face
+                    font-lock-doc-face
+                    font-lock-doc-markup-face))
+      (when (facep face)
+        (set-face-attribute face nil :background bg :slant 'italic)))
+    ;; 阻断非注释类 UI face 继承注释背景色
+    (when (facep 'marginalia-documentation)
+      (let ((doc-fg (and (fboundp 'doom-color) (doom-color 'doc-comments))))
+        (if doc-fg
+            (set-face-attribute 'marginalia-documentation nil
+                                :inherit nil
+                                :foreground doc-fg
+                                :background 'unspecified
+                                :slant 'italic)
+          (set-face-attribute 'marginalia-documentation nil
+                              :inherit 'shadow
+                              :background 'unspecified
+                              :slant 'italic))))
+    (dolist (face '(marginalia-null
+                    which-key-separator-face
+                    compilation-column-number))
+      (when (facep face)
+        (set-face-attribute face nil
+                            :inherit 'shadow
+                            :background 'unspecified
+                            :slant 'normal)))))
+
+(my/apply-comment-style)
+(if (boundp 'enable-theme-functions)
+    (add-hook 'enable-theme-functions #'my/apply-comment-style)
+  (advice-add 'load-theme :after #'my/apply-comment-style))
+(dolist (pkg '(marginalia which-key compile))
+  (with-eval-after-load pkg
+    (my/apply-comment-style)))
+
 ;; 7. Modeline (Status Bar)
 (use-package doom-modeline
   :ensure nil

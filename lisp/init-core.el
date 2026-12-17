@@ -84,6 +84,20 @@
 
 ;; 允许在选中区域直接输入来替换或包裹内容 (配合 smartparens)
 (delete-selection-mode 1)
+;; 禁用 Emacs 31 替换选区时的 register 追踪与黄色高亮 overlay (delete-selection-replacement)，
+;; 同时防止 cua-mode/cua-selection-mode 将 delete-selection-save-to-register 设为 ?0
+(setq delete-selection-save-to-register nil
+      cua-delete-copy-to-register-0 nil)
+(with-eval-after-load 'delsel
+  (when (facep 'delete-selection-replacement)
+    (set-face-attribute 'delete-selection-replacement nil
+                        :inherit nil
+                        :background 'unspecified
+                        :foreground 'unspecified))
+  (when (and (boundp 'delete-selection--replacement-text)
+             (overlayp delete-selection--replacement-text))
+    (delete-overlay delete-selection--replacement-text)
+    (setq delete-selection--replacement-text nil)))
 ;; 选区激活时，允许按 Alt+d 或 Alt+Backspace 直接删除选区内容
 (put 'kill-word 'delete-selection 'supersede)
 (put 'backward-kill-word 'delete-selection 'supersede)
