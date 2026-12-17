@@ -8,7 +8,7 @@
 
 ;; 2. 基础配置
 (with-eval-after-load 'tcl
-  (setq tcl-indent-level 4))
+  (setq tcl-indent-level 2))
 
 (provide 'init-tcl)
 ;;; init-tcl.el ends here

@@ -8,7 +8,7 @@
 
 ;; 2. 基础配置
 (with-eval-after-load 'cperl-mode
-  (setq cperl-indent-level 4)
+  (setq cperl-indent-level 2)
   ;; 禁用 cperl 自带的 "智能" 符号补全，避免与 smartparens 冲突产生双括号
   (setq cperl-electric-parens nil)
   (setq cperl-electric-lbrace-space nil)
@@ -21,7 +21,7 @@
     (define-key map (kbd "[") 'self-insert-command)))
 
 (with-eval-after-load 'perl-mode
-  (setq perl-indent-level 4)
+  (setq perl-indent-level 2)
   (setq perl-electric-lbrace nil)
   (let ((map perl-mode-map))
     (define-key map (kbd "{") 'self-insert-command)

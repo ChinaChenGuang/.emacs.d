@@ -48,7 +48,8 @@ rsync -av --progress "$EMACS_D/" "$DIST_DIR/.emacs.d/" \
     --exclude '.org-id-locations' \
     --exclude 'elgrep-data.el' \
     --exclude 'ac-comphist.dat' \
-    --exclude 'deps'
+    --exclude 'deps' \
+    --exclude 'tree-sitter'
 
 # 3. 准备兼容性组件 (针对 Emacs < 31)
 echo ">>> 🛠️ 同步兼容性补丁 (use-package, compat 31+)..."
@@ -166,6 +167,18 @@ RC_EOF
     if [ -d "$(dirname "$FISH_CFG")" ] && [ -f "$FISH_CFG" ] && ! grep -q "\.emacs\.d/lib" "$FISH_CFG"; then
         echo 'set -gx LD_LIBRARY_PATH "$HOME/.emacs.d/lib" $LD_LIBRARY_PATH' >> "$FISH_CFG"
     fi
+    for CSHRC in "$HOME/.cshrc" "$HOME/.tcshrc"; do
+        [ -f "$CSHRC" ] || continue
+        grep -q "\.emacs\.d/lib" "$CSHRC" || cat >> "$CSHRC" <<'CSHRC_EOF'
+
+# User-local tree-sitter runtime (ABI 15) for Emacs tree-sitter grammars
+if ($?LD_LIBRARY_PATH) then
+    setenv LD_LIBRARY_PATH "$HOME/.emacs.d/lib:$LD_LIBRARY_PATH"
+else
+    setenv LD_LIBRARY_PATH "$HOME/.emacs.d/lib"
+endif
+CSHRC_EOF
+    done
 fi
 
 # 3. 安装辅助工具 (rg / fd)

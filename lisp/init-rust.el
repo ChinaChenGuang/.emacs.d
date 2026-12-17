@@ -6,7 +6,7 @@
       :ensure nil
       :mode "\\.rs\\'"
       :config
-      (setq rust-ts-mode-indent-offset 4))
+      (setq rust-ts-mode-indent-offset 2))
   (use-package rust-mode
     :ensure nil
     :mode "\\.rs\\'"

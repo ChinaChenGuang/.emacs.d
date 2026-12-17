@@ -15,8 +15,9 @@
 - **Corfu + Cape**: 极速轻量的现代行内代码补全，告别臃肿的 Company。
 
 ### 🎨 深度语法支持 (Tree-sitter)
-- **原生 AST 加速**: 借助 Emacs 29/30/31 原生 **Tree-sitter** (`treesit-major-mode-remap-alist`)，提供更精准的语法解析、更快速的高亮以及稳定的结构化编辑。
-- **全栈语言覆盖**: 针对 SystemVerilog, Verilog, C/C++, Rust, YAML, TOML, Python, Bash 等深度适配，毫秒级冷启动。
+- **原生 AST 加速**: 借助 Emacs 29/30/31 原生 **Tree-sitter**（Emacs 31 `treesit-enabled-modes` + `treesit-major-mode-remap-alist`），开启 4 级精细语法高亮（`treesit-font-lock-level = 4`），并通过 `treesit-fold` 提供多语言 AST 折叠。
+- **在线与离线自适应**: 本地联网环境支持 `treesit-auto-install-grammar` 按需拉取语法库；离线服务器（`~/.emacs.d/offline`）自动禁用联网下载，仅激活已就绪语法库并保留 `hs-minor-mode` 折叠兜底，可执行 `M-x my/treesit-status` 随时体检各语言状态。
+- **全栈语言覆盖**: 针对 SystemVerilog, Verilog, C/C++, Rust, YAML, TOML, Python, Bash, Go, JS/TS, Lua, JSON, CSS, HTML, Dockerfile 等深度适配，毫秒级冷启动。
 
 ### 🛠 现代 Emacs 30/31 新特性集成
 - **Eglot 原生 LSP**: 深度集成 Emacs 原生语言服务器客户端，按需唤醒（`C-c l ...`），零额外包依赖，极速丝滑。
@@ -79,6 +80,7 @@ cd ~/.emacs.d && ./setup.sh
 | `C-c t` / `C-c T` | Eat 现代终端 (当前窗口 / 另辟窗口新建) |
 | `C-c v` | Verilog 控制中心 (AUTO展开/Verible格式化/工程索引) |
 | `C-c l` | 原生 LSP 操作前缀 (r 重命名 / a 代码操作 / f 格式化) |
+| `C-c z` | 代码折叠（优先 Tree-sitter AST，非 TS 自动回退 HideShow：`z`/`TAB` 切换 / `c` 折叠 / `o` 展开 / `O` 递归展开 / `a` 全折 / `A` 全展） |
 | `M-s r` | 全局搜索 (Ripgrep) |
 | `M-s l` | 当前 Buffer 搜索 (Consult line) |
 | `M-i`   | 符号高亮 (Symbol Overlay: 开启/关闭当前词高亮) |

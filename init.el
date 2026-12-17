@@ -21,7 +21,10 @@
 (setenv "PATH" (concat (expand-file-name "bin" user-emacs-directory) ":" (getenv "PATH")))
 
 ;; 1.5 Offline Check
-(when (file-exists-p (expand-file-name "offline" user-emacs-directory))
+(defvar my/emacs-offline-p
+  (file-exists-p (expand-file-name "offline" user-emacs-directory))
+  "Non-nil when running in offline server mode (marked by ~/.emacs.d/offline).")
+(when my/emacs-offline-p
   (require 'init-offline))
 
 ;; 2. Load Modules (Core Immediate + Language/Tools On-Demand)
@@ -80,7 +83,7 @@
                        'init-org)
 
 ;; C. Markdown
-(my/register-lazy-mode '("\\.md\\'" "\\.markdown\\'") 'init-markdown 'markdown-mode)
+(my/register-lazy-mode '("\\.md\\'" "\\.markdown\\'") 'init-markdown 'gfm-mode)
 
 ;; D. C/C++ & SystemC
 (my/register-lazy-mode '("\\.c\\'")
@@ -121,6 +124,10 @@
                                 (treesit-ready-p 'bash t))
                            'bash-ts-mode
                          'sh-mode))
+;; 当脚本通过 shebang（interpreter-mode-alist）直接进入 sh-mode/bash-ts-mode 时，
+;; 会绕过 auto-mode-alist；用 with-eval-after-load 确保首次加载 sh-script 时即注入 init-shell
+(with-eval-after-load 'sh-script
+  (require 'init-shell))
 (my/register-lazy-mode '("\\.rs\\'")
                        'init-rust
                        (if (and (fboundp 'treesit-ready-p)
@@ -147,6 +154,18 @@
                                 (treesit-ready-p 'lua t))
                            'lua-ts-mode
                          'lua-mode))
+(when (and (fboundp 'treesit-ready-p) (fboundp 'go-ts-mode) (treesit-ready-p 'go t))
+  (add-to-list 'auto-mode-alist '("\\.go\\'" . go-ts-mode)))
+(when (and (fboundp 'treesit-ready-p) (fboundp 'go-mod-ts-mode) (treesit-ready-p 'gomod t))
+  (add-to-list 'auto-mode-alist '("/go\\.mod\\'" . go-mod-ts-mode)))
+(when (and (fboundp 'treesit-ready-p) (fboundp 'typescript-ts-mode) (treesit-ready-p 'typescript t))
+  (add-to-list 'auto-mode-alist '("\\.ts\\'" . typescript-ts-mode)))
+(when (and (fboundp 'treesit-ready-p) (fboundp 'tsx-ts-mode) (treesit-ready-p 'tsx t))
+  (add-to-list 'auto-mode-alist '("\\.tsx\\'" . tsx-ts-mode)))
+(when (and (fboundp 'treesit-ready-p) (fboundp 'dockerfile-ts-mode) (treesit-ready-p 'dockerfile t))
+  (add-to-list 'auto-mode-alist '("/Dockerfile\\(?:\\.[^/]+\\)?\\'" . dockerfile-ts-mode)))
+(when (and (fboundp 'treesit-ready-p) (fboundp 'css-ts-mode) (treesit-ready-p 'css t))
+  (add-to-list 'auto-mode-alist '("\\.css\\'" . css-ts-mode)))
 (my/register-lazy-mode '("\\.jinja2?\\'" "\\.j2\\'") 'init-jinja2 'jinja2-mode)
 
 ;; 保证 .j2 / .jinja2 模板后缀即使首行存在 #!/bin/bash / #!/usr/bin/env 等 Shebang 时，

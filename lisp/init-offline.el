@@ -7,9 +7,10 @@
 (eval-after-load 'auto-package-update
   '(fset 'auto-package-update-now (lambda () (message "Auto-update disabled in offline mode."))))
 
-;; 2. Disable Tree-sitter Grammar Downloads
+;; 2. Disable Tree-sitter Grammar Downloads (Emacs 29/30/31)
 ;; Grammars should be pre-installed in the 'tree-sitter/' directory.
 (setq treesit-language-source-alist nil)
+(setq treesit-auto-install-grammar 'never)
 
 ;; 3. Network & Security Settings
 (setq network-security-level 'low) ; Avoid GnuTLS checks that might hang

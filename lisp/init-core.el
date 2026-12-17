@@ -138,35 +138,120 @@
 (when (fboundp 'editorconfig-mode)
   (editorconfig-mode 1))
 
-;; 4.5 Tree-sitter 全局现代化映射 (Emacs 29+ / 30 / 31 原生标准机制)
-;; 优先使用基于语法树 AST 解析的 -*-ts-mode，性能与语义解析远胜传统正则模式
+;; 4.5 Tree-sitter 全局现代化映射与环境自适应 (Emacs 29+ / 30 / 31)
+;; - 本地环境：保留按需提示安装语法库 (treesit-auto-install-grammar = 'ask)
+;; - 离线服务器：禁用一切联网拉取，仅激活已就绪语法库，未就绪者静默降级传统模式
 (let ((ts-dir (expand-file-name "tree-sitter" user-emacs-directory)))
   (when (file-directory-p ts-dir)
     (add-to-list 'treesit-extra-load-path ts-dir)))
 
+(defconst my/treesit-mode-specs
+  '((c-mode          c-ts-mode          c)
+    (c++-mode        c++-ts-mode        cpp)
+    (rust-mode       rust-ts-mode       rust)
+    (yaml-mode       yaml-ts-mode       yaml)
+    (conf-toml-mode  toml-ts-mode       toml)
+    (sh-mode         bash-ts-mode       bash)
+    (python-mode     python-ts-mode     python)
+    (json-mode       json-ts-mode       json)
+    (js-json-mode    json-ts-mode       json)
+    (javascript-mode js-ts-mode         javascript)
+    (js-mode         js-ts-mode         javascript)
+    (typescript-mode typescript-ts-mode typescript)
+    (nil             tsx-ts-mode        tsx)
+    (lua-mode        lua-ts-mode        lua)
+    (go-mode         go-ts-mode         go)
+    (nil             go-mod-ts-mode     gomod)
+    (css-mode        css-ts-mode        css)
+    (html-mode       html-ts-mode       html)
+    (mhtml-mode      html-ts-mode       html)
+    (dockerfile-mode dockerfile-ts-mode dockerfile)
+    (cmake-mode      cmake-ts-mode      cmake))
+  "List of (ORIG-MODE TS-MODE LANG) specs for Tree-sitter mode mapping.")
+
 (when (and (fboundp 'treesit-available-p) (treesit-available-p))
   (require 'treesit)
-  (dolist (item '((c-mode          c-ts-mode          c)
-                  (c++-mode        c++-ts-mode        cpp)
-                  (rust-mode       rust-ts-mode       rust)
-                  (yaml-mode       yaml-ts-mode       yaml)
-                  (conf-toml-mode  toml-ts-mode       toml)
-                  (sh-mode         bash-ts-mode       bash)
-                  (python-mode     python-ts-mode     python)
-                  (json-mode       json-ts-mode       json)
-                  (js-json-mode    json-ts-mode       json)
-                  (javascript-mode js-ts-mode         javascript)
-                  (js-mode         js-ts-mode         javascript)
-                  (typescript-mode typescript-ts-mode typescript)
-                  (lua-mode        lua-ts-mode        lua)
-                  (go-mode         go-ts-mode         go)))
-    (let ((orig-mode (nth 0 item))
-          (ts-mode   (nth 1 item))
-          (lang      (nth 2 item)))
-      (when (and (fboundp ts-mode)
-                 (treesit-ready-p lang t))
-        (add-to-list 'treesit-major-mode-remap-alist (cons orig-mode ts-mode))
-        (add-to-list 'major-mode-remap-alist (cons orig-mode ts-mode))))))
+  ;; 启用最精细的 4 级 Tree-sitter 语法高亮（关键字/类型/操作符/标点/常量等）
+  (setq treesit-font-lock-level 4)
+  ;; 根据运行环境配置语法库安装策略
+  (if (bound-and-true-p my/emacs-offline-p)
+      (progn
+        (when (boundp 'treesit-auto-install-grammar)
+          (setq treesit-auto-install-grammar 'never))
+        (setq treesit-language-source-alist nil))
+    (when (boundp 'treesit-auto-install-grammar)
+      (setq treesit-auto-install-grammar 'ask))
+    (add-to-list 'treesit-language-source-alist
+                 '(systemverilog "https://github.com/gmlarumbe/tree-sitter-systemverilog")))
+  ;; 仅注册“解析库已就绪 + 模式函数存在”的 ts-mode，防止离线缺库报错
+  (let (ready-ts-modes)
+    (dolist (item my/treesit-mode-specs)
+      (let ((orig-mode (nth 0 item))
+            (ts-mode   (nth 1 item))
+            (lang      (nth 2 item)))
+        (when (and (fboundp ts-mode)
+                   (treesit-ready-p lang t))
+          (push ts-mode ready-ts-modes)
+          (when orig-mode
+            (add-to-list 'treesit-major-mode-remap-alist (cons orig-mode ts-mode))
+            (add-to-list 'major-mode-remap-alist (cons orig-mode ts-mode))))))
+    ;; Emacs 31+ 原生开关：同步已验证就绪的 ts-mode 列表
+    (when (boundp 'treesit-enabled-modes)
+      (customize-set-variable 'treesit-enabled-modes (delete-dups ready-ts-modes)))))
+
+(defun my/treesit-status ()
+  "Display a diagnostic report of Tree-sitter support, grammars, and folding."
+  (interactive)
+  (let ((buf (get-buffer-create "*Tree-sitter Status*"))
+        (avail (and (fboundp 'treesit-available-p) (treesit-available-p)))
+        (fold-alist (and (boundp 'treesit-fold-range-alist) treesit-fold-range-alist))
+        (rows '((systemverilog verilog-ts-mode))))
+    (dolist (spec my/treesit-mode-specs)
+      (let ((ts-mode (nth 1 spec))
+            (lang    (nth 2 spec)))
+        (unless (assq lang rows)
+          (push (list lang ts-mode) rows))))
+    (setq rows (nreverse rows))
+    (with-current-buffer buf
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (insert "=== Emacs Tree-sitter Status ===\n")
+        (insert (format "Emacs Version       : %s\n" emacs-version))
+        (insert (format "Environment         : %s\n"
+                        (if (bound-and-true-p my/emacs-offline-p)
+                            "Offline Server (~/.emacs.d/offline)"
+                          "Local Online")))
+        (insert (format "TREE_SITTER Feature : %s\n"
+                        (if (string-match-p "TREE_SITTER" system-configuration-features)
+                            "YES" "NO")))
+        (insert (format "treesit-available-p : %S\n" avail))
+        (insert (format "ABI Version         : %S\n"
+                        (when (and avail (fboundp 'treesit-library-abi-version))
+                          (treesit-library-abi-version))))
+        (insert (format "Font-lock Level     : %S\n"
+                        (bound-and-true-p treesit-font-lock-level)))
+        (insert (format "Auto-install Grammar: %S\n"
+                        (bound-and-true-p treesit-auto-install-grammar)))
+        (insert (format "Extra Load Path     : %S\n"
+                        (bound-and-true-p treesit-extra-load-path)))
+        (insert (format "LD_LIBRARY_PATH     : %s\n\n"
+                        (or (getenv "LD_LIBRARY_PATH") "<unset>")))
+        (insert (format "%-16s %-10s %-22s %s\n"
+                        "Language" "Status" "Target Mode" "Fold Rules"))
+        (insert (make-string 64 ?-) "\n")
+        (dolist (row rows)
+          (let* ((lang (nth 0 row))
+                 (ts-mode (nth 1 row))
+                 (ready (and avail (fboundp 'treesit-ready-p) (treesit-ready-p lang t)))
+                 (rules (length (alist-get ts-mode fold-alist))))
+            (insert (format "%-16s %-10s %-22s %d\n"
+                            lang
+                            (if ready "READY" "FALLBACK")
+                            ts-mode
+                            rules))))
+        (goto-char (point-min)))
+      (special-mode))
+    (pop-to-buffer buf)))
 
 ;; 4.6 EDA 编译清单与文件列表 (.f / .flist / .vc / .args / .vf)
 ;; GNU Emacs 默认会将 *.f / *.F 绑定为古老的 Fortran 语言 (fortran-mode)。
@@ -205,18 +290,24 @@
 (add-to-list 'auto-mode-alist '("\\.args\\'" . eda-filelist-mode))
 (add-to-list 'auto-mode-alist '("\\.vf\\'" . eda-filelist-mode))
 ;; 5. Indentation
-;; Use spaces instead of tabs and set default width to 4.
+;; Use spaces instead of tabs and set default width to 2 (keep Python at 4).
 (setq-default indent-tabs-mode nil)
-(setq-default tab-width 4)
-(setq-default standard-indent 4)
-(setq-default c-basic-offset 4)
-(setq-default js-indent-level 4)
-(setq-default css-indent-offset 4)
-(setq-default verilog-indent-level 4)
-(setq-default verilog-indent-level-module 4)
-(setq-default verilog-indent-level-declaration 4)
-(setq-default verilog-indent-level-behavioral 4)
-(setq-default rust-indent-offset 4)
+(setq-default tab-width 2)
+(setq-default standard-indent 2)
+(setq-default c-basic-offset 2)
+(setq-default js-indent-level 2)
+(setq-default css-indent-offset 2)
+(setq-default verilog-indent-level 2)
+(setq-default verilog-indent-level-module 2)
+(setq-default verilog-indent-level-declaration 2)
+(setq-default verilog-indent-level-behavioral 2)
+(setq-default verilog-ts-indent-level 2)
+(setq-default rust-indent-offset 2)
+(setq-default typescript-ts-mode-indent-offset 2)
+(setq-default json-ts-mode-indent-offset 2)
+(setq-default lua-ts-indent-offset 2)
+(setq-default go-ts-mode-indent-offset 2)
+(setq-default python-indent-offset 4)
 
 ;; 6. Compilation Buffer Colors (Hardware Simulation Logs)
 (use-package ansi-color
