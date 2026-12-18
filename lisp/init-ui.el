@@ -193,6 +193,40 @@ Also prevents non-comment UI faces from inheriting the comment background."
   :config
   (minions-mode 1))
 
+;; 7.55 Keycast: 在状态栏实时显示当前按键与命令 (适配 doom-modeline)
+(use-package keycast
+  :ensure nil
+  :demand t
+  :config
+  (setq keycast-mode-line-format "%2s%k%c%r ")
+
+  ;; doom-modeline 替换了默认的 mode-line-format，原生 keycast-mode-line-mode 会因找不到
+  ;; mode-line-buffer-identification 而报错。这里基于官方 keycast-invisible-mode
+  ;; 追踪按键，并挂载到 doom-modeline 原生渲染的 global-mode-string (misc-info 段) 中。
+  (defvar my/keycast-modeline-entry
+    '(:eval (and (bound-and-true-p keycast-mode)
+                 (or (not (fboundp 'mode-line-window-selected-p))
+                     (mode-line-window-selected-p))
+                 (keycast-format keycast-mode-line-format)))
+    "Mode-line construct for rendering keycast inside `global-mode-string'.")
+  (put 'my/keycast-modeline-entry 'risky-local-variable t)
+
+  (define-minor-mode keycast-mode
+    "Show current command and its key binding in the mode line (`doom-modeline' compatible)."
+    :global t
+    :group 'keycast
+    (if keycast-mode
+        (progn
+          (keycast-invisible-mode 1)
+          (unless (member my/keycast-modeline-entry global-mode-string)
+            (setq global-mode-string (cons my/keycast-modeline-entry global-mode-string))))
+      (setq global-mode-string (delete my/keycast-modeline-entry global-mode-string))
+      (keycast-invisible-mode -1))
+    (force-mode-line-update t))
+
+  ;; 默认开启，随时可通过 M-x keycast-mode 开关
+  (keycast-mode 1))
+
 ;; 7.6 Tab-bar: 原生工作区/标签栏
 (use-package tab-bar
   :ensure nil ; 内置

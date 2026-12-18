@@ -28,7 +28,21 @@
   (setq vertico-multiform-commands
         '((consult-line buffer)           ;; 搜索行时使用列表模式
           (consult-ripgrep buffer)        ;; 全局搜索时使用列表模式
-          (consult-find grid))))             ;; 找文件时使用网格模式
+          (consult-find grid)             ;; 找文件时使用网格模式
+          (t posframe))))                 ;; 默认居中浮动窗口 (M-x / C-x b / C-x C-f 等)
+
+;; 1.6 Vertico-Posframe: 居中浮动命令面板 (GUI 居中弹窗，终端 -nw 自动回退到底部)
+;; 注意：由 vertico-multiform 动态管理，不要全局调用 (vertico-posframe-mode 1)
+(use-package vertico-posframe
+  :ensure nil
+  :after vertico-multiform
+  :demand t
+  :config
+  (setq vertico-posframe-poshandler #'posframe-poshandler-frame-center
+        vertico-posframe-border-width 2
+        vertico-posframe-parameters
+        '((left-fringe . 8)
+          (right-fringe . 8))))
 
 ;; 2. Orderless: Fuzzy matching for completion
 (use-package orderless
