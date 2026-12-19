@@ -79,7 +79,13 @@
                          ("C-c c" . org-capture)
                          ("C-c n f" . org-roam-node-find)
                          ("C-c n i" . org-roam-node-insert)
-                         ("C-c n l" . org-roam-buffer-toggle))
+                         ("C-c n l" . org-roam-buffer-toggle)
+                         ("C-c n s" . consult-org-roam-search)
+                         ("C-c n b" . consult-org-roam-backlinks)
+                         ("C-c n L" . org-store-link)
+                         ("C-c n S" . my/org-sync-gdrive)
+                         ("C-c n d" . denote)
+                         ("C-c n D" . consult-denote-find))
                        'init-org)
 
 ;; C. Markdown

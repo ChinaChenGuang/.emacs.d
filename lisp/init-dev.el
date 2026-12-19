@@ -205,7 +205,9 @@
 
 (use-package treesit-fold
   :ensure nil
-  :if (and (fboundp 'treesit-available-p) (treesit-available-p))
+  :if (and (fboundp 'treesit-available-p)
+           (treesit-available-p)
+           (locate-library "treesit-fold"))
   :hook ((after-init . global-treesit-fold-mode)
          (treesit-fold-mode . my/treesit-fold-gui-indicators))
   :config

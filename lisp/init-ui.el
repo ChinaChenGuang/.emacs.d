@@ -63,7 +63,7 @@
   "Setup English and Chinese fonts with proper alignment."
   (when (display-graphic-p)
     ;; A. English Font (Default)
-    (let ((font-candidates '("JetBrainsMono Nerd Font Mono" "JetBrains Mono" "Cascadia Code" "Consolas" "Monospace"))
+    (let ((font-candidates '("Maple Mono NF CN" "JetBrainsMono Nerd Font Mono" "JetBrains Mono" "Cascadia Code" "Consolas" "Monospace"))
           (font-size 16)
           (found-font nil))
       (dolist (font font-candidates)
@@ -75,7 +75,7 @@
         (message "Warning: No preferred English font found.")))
 
     ;; B. Chinese Font (Alignment Magic)
-    (let ((zh-candidates '("Noto Sans CJK SC" "Microsoft YaHei" "SimHei" "PingFang SC"))
+    (let ((zh-candidates '("Maple Mono NF CN" "Noto Sans CJK SC" "Microsoft YaHei" "SimHei" "PingFang SC"))
           (zh-found nil))
       (dolist (font zh-candidates)
         (when (and (not zh-found) (member font (font-family-list)))
@@ -83,7 +83,8 @@
           (set-fontset-font t 'han (font-spec :family font))
           (set-fontset-font t 'cjk-misc (font-spec :family font))
           (set-fontset-font t 'bopomofo (font-spec :family font))
-          (add-to-list 'face-font-rescale-alist (cons font 1.2)))))))
+          (unless (string= font "Maple Mono NF CN")
+            (add-to-list 'face-font-rescale-alist (cons font 1.2))))))))
 
 ;; Apply fonts after UI init
 (add-hook 'after-init-hook #'my/setup-fonts)

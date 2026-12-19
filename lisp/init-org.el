@@ -11,13 +11,11 @@
          (org-mode . visual-line-mode))
   :bind (("C-c a" . org-agenda)
          ("C-c c" . org-capture)
-         ("C-c l" . org-store-link)
+         ("C-c n L" . org-store-link)
+         ("C-c n S" . my/org-sync-gdrive)
          ("C-c n f" . org-roam-node-find)
          ("C-c n i" . org-roam-node-insert)
-         ("C-c n l" . org-roam-buffer-toggle)
-         ;; 快捷跳转：跳回上一个位置
-         ("M-[" . org-mark-ring-goto)
-         ("M-]" . org-open-at-point))
+         ("C-c n l" . org-roam-buffer-toggle))
   :config
   ;; 让跳转更顺滑：如果是链接则跳转，如果是目录则折叠
   (setq org-return-follows-link t)
@@ -53,8 +51,39 @@
         org-pretty-entities t
         org-hide-leading-stars t
         org-image-actual-width nil
+        org-startup-indented t
         org-adapt-indentation t
         org-use-sub-superscripts '{})
+
+  ;; --- 3.2 Code Blocks & Org Babel (技术文档核心) ---
+  (setq org-src-fontify-natively t
+        org-src-tab-acts-natively t
+        org-src-preserve-indentation nil
+        org-edit-src-content-indentation 0
+        org-confirm-babel-evaluate
+        (lambda (lang _body)
+          (not (member lang '("mermaid" "dot")))))
+
+  (require 'org-tempo)
+  (dolist (tpl '(("sh" . "src shell")
+                 ("py" . "src python")
+                 ("el" . "src emacs-lisp")
+                 ("cc" . "src C++")
+                 ("sv" . "src systemverilog")
+                 ("mm" . "src mermaid :file images/diagram.svg")))
+    (add-to-list 'org-structure-template-alist tpl))
+
+  (org-babel-do-load-languages
+   'org-babel-load-languages
+   '((emacs-lisp . t)
+     (shell . t)
+     (python . t)
+     (C . t)
+     (dot . t)))
+  (add-hook 'org-babel-after-execute-hook #'org-redisplay-inline-images)
+
+  ;; LaTeX 公式预览清晰度缩放
+  (plist-put org-format-latex-options :scale 1.5)
 
 ;; --- 3.5 Org-Appear: 智能显示/隐藏标记 ---
 (use-package org-appear
@@ -84,6 +113,13 @@
         org-modern-list '((43 . "➤") (45 . "–") (42 . "•"))
         org-modern-checkbox '((?X . "☑") (?  . "☐") (?- . "❍"))
         org-modern-table nil))
+
+;; --- 5.5 Org-Modern-Indent (修复 org-indent-mode 下代码块缩进引导线) ---
+(use-package org-modern-indent
+  :ensure nil
+  :commands org-modern-indent-mode
+  :init
+  (add-hook 'org-mode-hook #'org-modern-indent-mode 90))
 
 ;; --- 6. Org-Roam (The Second Brain) ---
 (use-package org-roam
@@ -160,6 +196,103 @@
 (use-package valign
   :ensure nil
   :hook (org-mode . valign-mode))
+
+;; --- 10. Org-Download: 截图与剪贴板贴图 (相对路径 ./images/) ---
+(use-package org-download
+  :ensure nil
+  :after org
+  :hook (dired-mode . org-download-enable)
+  :bind (:map org-mode-map
+              ("C-c n y" . org-download-clipboard)
+              ("C-c n p" . org-download-screenshot))
+  :config
+  (setq-default org-download-method 'directory
+                org-download-image-dir "images"
+                org-download-heading-lvl nil
+                org-download-timestamp "%Y%m%d-%H%M%S_"
+                org-download-image-org-width 700)
+  (when (executable-find "maim")
+    (setq org-download-screenshot-method "maim -s %s")))
+
+;; --- 11. Ob-Mermaid: 文档内绘制 Mermaid 架构图/时序图 ---
+(use-package ob-mermaid
+  :ensure nil
+  :after org
+  :config
+  (when-let* ((mmdc (executable-find "mmdc")))
+    (setq ob-mermaid-cli-path mmdc))
+  (add-to-list 'org-babel-load-languages '(mermaid . t))
+  (org-babel-do-load-languages 'org-babel-load-languages org-babel-load-languages))
+
+;; --- 12. TOC-Org: 保存时自动维护带 :TOC: 标签的目录 ---
+(use-package toc-org
+  :ensure nil
+  :hook (org-mode . toc-org-mode))
+
+;; --- 13. LaTeX 公式增强: Org-Fragtog 自动预览 + CDLaTeX 快速输入 ---
+(use-package org-fragtog
+  :ensure nil
+  :hook (org-mode . org-fragtog-mode))
+
+(use-package cdlatex
+  :ensure nil
+  :hook (org-mode . turn-on-org-cdlatex))
+
+;; --- 14. 文档导出增强 (代码高亮 HTML / GitHub Markdown / Pandoc) ---
+(use-package htmlize
+  :ensure nil
+  :defer t)
+
+(use-package ox-gfm
+  :ensure nil
+  :after ox)
+
+(use-package ox-pandoc
+  :ensure nil
+  :after ox
+  :init
+  (setq org-pandoc-check-version nil))
+
+;; --- 15. Denote: 轻量纯文件命名式技术笔记 (无数据库，极适合网盘同步) ---
+(use-package denote
+  :ensure nil
+  :commands (denote denote-open-or-create denote-link denote-rename-file)
+  :bind (("C-c n d" . denote))
+  :config
+  (setq denote-directory (expand-file-name "denote" (or (bound-and-true-p org-directory) "~/org"))
+        denote-known-keywords '("tech" "emacs" "rtl" "uvm" "linux" "note")
+        denote-infer-keywords t
+        denote-sort-keywords t
+        denote-file-type 'org)
+  (make-directory denote-directory t)
+  (denote-rename-buffer-mode 1))
+
+(use-package consult-denote
+  :ensure nil
+  :commands (consult-denote-find consult-denote-grep)
+  :bind (("C-c n D" . consult-denote-find))
+  :config
+  (consult-denote-mode 1))
+
+;; --- 16. Rclone Google Drive 单向备份触发器 (C-c n S) ---
+(defun my/org-sync-gdrive ()
+  "Asynchronously run one-way backup of ~/org to gdrive:org via rclone."
+  (interactive)
+  (let ((script (expand-file-name "~/.local/bin/org-sync-gdrive.sh")))
+    (if (not (file-executable-p script))
+        (user-error "同步脚本不存在或不可执行: %s" script)
+      (message "☁️ 正在后台备份 ~/org → gdrive:org ...")
+      (make-process
+       :name "org-sync-gdrive"
+       :buffer "*org-sync-gdrive*"
+       :command (list script)
+       :sentinel
+       (lambda (proc _event)
+         (when (eq (process-status proc) 'exit)
+           (if (= (process-exit-status proc) 0)
+               (message "✅ ~/org 已单向备份到 gdrive:org")
+             (message "❌ ~/org 备份失败 (退出码 %d)，请查看 *org-sync-gdrive* buffer"
+                      (process-exit-status proc)))))))))
 
 (provide 'init-org)
 

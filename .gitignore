@@ -33,6 +33,7 @@ org-roam.db
 projectile-bookmarks.eld
 *scratch*
 places.eld
+projects.eld
 tramp
 # 4. LSP & Tree-sitter (Local & Binary files)
 .lsp-session*
