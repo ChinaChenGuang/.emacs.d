@@ -120,7 +120,8 @@
         doom-themes-enable-italic t) ; if nil, italics is universally disabled
   
   ;; Load the default theme (Gruvbox: classic retro groove warmth)
-  (setq doom-gruvbox-brighter-comments t)
+  ;; (setq doom-gruvbox-brighter-comments t)
+  (setq doom-gruvbox-brighter-comments nil)  
   (load-theme 'doom-gruvbox t)
   (my/apply-transparency)
 
