@@ -1,0 +1,16 @@
+/[ \t]*\(\(pure\|extern\|virtual\|static\|protected\|local\)[ \t]+\)*function[ \t]+\([^(;]*[ \t:]\)?\([A-Za-z_][A-Za-z0-9_]*\)[ \t]*\([(;]\|\/\/\|$\)/\4/
+/[ \t]*\(\(pure\|extern\|virtual\|static\|protected\|local\)[ \t]+\)*task[ \t]+\([^(;]*[ \t:]\)?\([A-Za-z_][A-Za-z0-9_]*\)[ \t]*\([(;]\|\/\/\|$\)/\4/
+/[ \t]*import[ \t]+"DPI\(-C\)?"[ \t]+\([^;]*[ \t]\)?\(function\|task\)[ \t]+\([^(;]*[ \t:]\)?\([A-Za-z_][A-Za-z0-9_]*\)[ \t]*[(;]/\5/
+/[ \t]*\(macro\)?module[ \t]+\(\(automatic\|static\)[ \t]+\)?\([A-Za-z_][A-Za-z0-9_]*\)/\4/
+/[ \t]*interface[ \t]+\(class[ \t]+\)?\(\(automatic\|static\)[ \t]+\)?\([A-Za-z_][A-Za-z0-9_]*\)/\4/
+/[ \t]*\(virtual[ \t]+\)?class[ \t]+\([A-Za-z_][A-Za-z0-9_]*\)/\2/
+/[ \t]*package[ \t]+\(\(automatic\|static\)[ \t]+\)?\([A-Za-z_][A-Za-z0-9_]*\)/\3/
+/[ \t]*program[ \t]+\(\(automatic\|static\)[ \t]+\)?\([A-Za-z_][A-Za-z0-9_]*\)/\3/
+/[ \t]*checker[ \t]+\([A-Za-z_][A-Za-z0-9_]*\)/\1/
+/[ \t]*covergroup[ \t]+\([A-Za-z_][A-Za-z0-9_]*\)/\1/
+/[ \t]*property[ \t]+\([A-Za-z_][A-Za-z0-9_]*\)/\1/
+/[ \t]*sequence[ \t]+\([A-Za-z_][A-Za-z0-9_]*\)/\1/
+/[ \t]*`define[ \t]+\([A-Za-z_][A-Za-z0-9_]*\)/\1/
+/[ \t]*typedef[ \t]+[^;{}]*[ \t]\([A-Za-z_][A-Za-z0-9_]*\)[ \t]*;/\1/
+/[ \t]*}[ \t]*\([A-Za-z_][A-Za-z0-9_]*\)[ \t]*;/\1/
+/[ \t]*\(localparam\|parameter\)[ \t]+\([^=;,]*[ \t]\)?\([A-Za-z_][A-Za-z0-9_]*\)[ \t]*=/\3/

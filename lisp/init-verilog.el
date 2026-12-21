@@ -24,7 +24,8 @@
   (setq-local tab-width 2)
   (setq-local backward-delete-char-untabify-method 'hungry)
   (setq-local verilog-auto-newline nil)
-  (setq-local verilog-auto-lineup nil))
+  (setq-local verilog-auto-lineup nil)
+  (my/verilog-sync-tags-table))
 
 (defun my/verilog-classic-setup ()
   "Hook for classic built-in `verilog-mode'."
@@ -489,6 +490,110 @@ Provides transparent error reporting if syntax errors prevent formatting."
              (length incdirs) (length sources))))
 
 ;; ----------------------------------------------------------------------
+;; SystemVerilog / Verilog ETAGS Navigation
+;; ----------------------------------------------------------------------
+(require 'etags)
+(setq tags-revert-without-query t
+      tags-add-tables nil)
+
+(defun my/verilog--project-root ()
+  "Determine project root directory for TAGS discovery/generation."
+  (expand-file-name
+   (or (locate-dominating-file default-directory "TAGS")
+       (locate-dominating-file default-directory ".git")
+       (locate-dominating-file default-directory "verible.filelist")
+       default-directory)))
+
+(defun my/verilog-sync-tags-table ()
+  "Attach nearest project TAGS file and register `etags--xref-backend' locally."
+  (when-let* ((tags-dir (locate-dominating-file default-directory "TAGS"))
+              (tags-path (expand-file-name "TAGS" tags-dir)))
+    (visit-tags-table tags-path t))
+  ;; 深度 90：若用户主动开启 Eglot，仍以 Eglot 为优先；默认和兜底均走 etags
+  (add-hook 'xref-backend-functions #'etags--xref-backend 90 t))
+
+(defun my/verilog--refresh-tags-buffers (root)
+  "Reload TAGS tables and sync live Verilog buffers under ROOT."
+  (let* ((root-dir (file-name-as-directory (expand-file-name root)))
+         (tags-path (expand-file-name "TAGS" root-dir)))
+    (ignore-errors (tags-reset-tags-tables))
+    (when-let* ((tbuf (find-buffer-visiting tags-path)))
+      (with-current-buffer tbuf
+        (when (file-exists-p tags-path)
+          (revert-buffer t t t))))
+    (dolist (buf (buffer-list))
+      (with-current-buffer buf
+        (when (and (derived-mode-p 'verilog-mode 'verilog-ts-mode)
+                   default-directory
+                   (string-prefix-p root-dir (expand-file-name default-directory)))
+          (my/verilog-sync-tags-table))))))
+
+(defun my/verilog--run-gen-tags (root &optional filelist)
+  "Run gen-sv-tags.sh asynchronously for ROOT and optional FILELIST."
+  (let* ((script (executable-find "gen-sv-tags.sh"))
+         (root-dir (expand-file-name root))
+         (tags-path (expand-file-name "TAGS" root-dir))
+         (cmd (if filelist
+                  (list script "-f" (expand-file-name filelist) root-dir)
+                (list script root-dir))))
+    (if (not script)
+        (user-error "❌ 未找到 gen-sv-tags.sh 脚本（请确认 ~/.emacs.d/bin 在 PATH 中）")
+      (message "🔍 正在用 etags 扫描 SystemVerilog 工程: %s ..." root-dir)
+      (make-process
+       :name "sv-etags"
+       :buffer "*sv-etags*"
+       :command cmd
+       :sentinel
+       (lambda (proc _event)
+         (when (eq (process-status proc) 'exit)
+           (if (= (process-exit-status proc) 0)
+               (progn
+                 (my/verilog--refresh-tags-buffers root-dir)
+                 (message "✅ SystemVerilog TAGS 生成完成: %s" tags-path))
+             (display-buffer "*sv-etags*")
+             (message "❌ TAGS 生成失败 (退出码 %d)，请查看 *sv-etags*"
+                      (process-exit-status proc)))))))))
+
+(defun my/verilog-generate-tags (&optional root)
+  "Generate TAGS file for the current SystemVerilog/Verilog project.
+With prefix argument (C-u), prompt for the project directory."
+  (interactive
+   (list (when current-prefix-arg
+           (read-directory-name "生成 TAGS 的工程目录: " (my/verilog--project-root) nil t))))
+  (my/verilog--run-gen-tags (or root (my/verilog--project-root))))
+
+(defun my/verilog-generate-tags-from-filelist (filelist)
+  "Generate TAGS file from a VCS/Verible FILELIST."
+  (interactive
+   (list (read-file-name "选择 Filelist (.f / .filelist): " (my/verilog--project-root) nil t)))
+  (my/verilog--run-gen-tags (my/verilog--project-root) filelist))
+
+(defun my/verilog-xref-find-definitions ()
+  "Jump to SystemVerilog definition using etags (or Eglot if active).
+Prompts to generate TAGS if none is found in the current project."
+  (interactive)
+  (my/verilog-sync-tags-table)
+  (let ((eglot-active (and (fboundp 'eglot-managed-p) (eglot-managed-p)))
+        (tags-ready (and tags-file-name (file-readable-p tags-file-name))))
+    (cond
+     ((or eglot-active tags-ready)
+      (call-interactively #'xref-find-definitions))
+     ((y-or-n-p "当前工程未找到 TAGS 文件，是否立即用 etags 生成？ ")
+      (my/verilog-generate-tags))
+     (t
+      (message "已取消跳转（可随时按 C-c v t 生成 TAGS）")))))
+
+(dolist (feat '(verilog-mode verilog-ts-mode))
+  (with-eval-after-load feat
+    (let ((map (symbol-value (if (eq feat 'verilog-ts-mode)
+                                 'verilog-ts-mode-map
+                               'verilog-mode-map))))
+      (define-key map (kbd "C-c C-t") #'my/toggle-transparency)
+      (define-key map (kbd "M-.") #'my/verilog-xref-find-definitions)
+      (define-key map (kbd "M-,") #'xref-go-back)
+      (define-key map (kbd "M-?") #'xref-find-references))))
+
+;; ----------------------------------------------------------------------
 ;; Verilog Control Center (Transient)
 ;; ----------------------------------------------------------------------
 (use-package transient
@@ -496,6 +601,10 @@ Provides transparent error reporting if syntax errors prevent formatting."
   :config
   (transient-define-prefix my/verilog-menu ()
     "Main Menu for Verilog Development."
+    ["--- ETAGS Navigation ---"
+     ("t" "Gen ETAGS (SV/Verilog)" my/verilog-generate-tags)
+     ("T" "Gen ETAGS from Filelist" my/verilog-generate-tags-from-filelist)
+     ("g" "Jump to Definition (M-.)" my/verilog-xref-find-definitions)]
     ["--- AUTO Expansion ---"
      ("a" "Expand AUTOs" verilog-auto)
      ("d" "Delete AUTOs" verilog-delete-auto)

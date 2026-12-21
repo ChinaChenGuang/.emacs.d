@@ -103,6 +103,23 @@
           ("j" "Journal [日志]" entry (file+olp+datetree "journal.org")
            "* %U %?\n%i" :empty-lines 1))))
 
+;; --- 4.5 SystemVerilog / Verilog / C / C++ 代码块高亮映射 ---
+(with-eval-after-load 'org-src
+  (let ((sv-mode (if (and (fboundp 'treesit-ready-p)
+                          (fboundp 'verilog-ts-mode)
+                          (treesit-ready-p 'systemverilog t))
+                     'verilog-ts
+                   'verilog)))
+    (dolist (lang '("systemverilog" "SystemVerilog" "sv" "SV" "svh" "verilog" "Verilog"))
+      (setf (alist-get lang org-src-lang-modes nil nil #'equal) sv-mode)))
+  (dolist (pair '(("c" . c)
+                  ("C" . c)
+                  ("cpp" . c++)
+                  ("CPP" . c++)
+                  ("c++" . c++)
+                  ("C++" . c++)))
+    (setf (alist-get (car pair) org-src-lang-modes nil nil #'equal) (cdr pair))))
+
 ;; --- 5. Org-Modern (Refined UI) ---
 (use-package org-modern
   :ensure nil
