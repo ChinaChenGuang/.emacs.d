@@ -57,8 +57,7 @@ and activates TS-MODE (when TS-LANG grammar is ready) or MODE-FN."
       (global-set-key (kbd key)
                       (lambda ()
                         (interactive)
-                        (require module)
-                        (call-interactively cmd))))))
+                        (my/invoke-lazy-command cmd module))))))
 
 ;; A. Verilog & SystemVerilog (EDA Hardware Design)
 (my/register-lazy-mode '("\\.v\\'" "\\.vh\\'" "\\.sv\\'" "\\.svh\\'")

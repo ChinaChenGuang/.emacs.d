@@ -114,6 +114,7 @@ if [ -n "$EMACS_BIN" ]; then
       (require (quote package))
       (package-initialize)
       (package-quickstart-refresh)' 2>/dev/null || true
+    rm -f "$DIST_DIR/.emacs.d/package-quickstart.elc"
 else
     echo ">>> ℹ️ 未发现可用的 Emacs 命令，跳过本地 package-quickstart 预构建。"
 fi
