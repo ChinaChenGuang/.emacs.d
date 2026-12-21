@@ -1,74 +1,71 @@
 # 🚀 Gemini Emacs Configuration
 
-这是一个高度模块化、性能优化的 Emacs 配置方案，专注于现代开发体验和跨环境（GUI 与终端）的一致性。
+这是一个高度模块化、极致启动性能的现代 Emacs 配置方案，全面适配 **Linux / macOS / Windows（含 WSL）**，并在 **GUI 图形界面、CLI 终端 (`emacs -nw`) 与 Daemon (`emacsclient`)** 下提供一致的现代 IDE 体验。
 
-## ✨ 现代化编辑器特性
+## ✨ 核心架构与现代特性
 
-本配置旨在提供媲美现代 IDE 的流畅体验，同时保持 Emacs 的极致灵活性：
+### ⚡ 极致性能架构
+- **零 `package.el` 直载启动**: `init-packages.el` 直接加载预编译的 `package-quickstart.elc`，避免冷启动时加载庞大的 `package.el` / `url` / `epg` 或遍历上百个 `elpa/` 子目录；同时将 `lisp/compat` 置于 `load-path` 末尾，优先使用 Emacs 29/30/31 原生编译的内置 `use-package` 与 `which-key`。
+- **零 `dlopen` 懒加载语法树**: 启动期不做全量动态库探测，仅对本地 `tree-sitter/` 目录做微秒级文件探测，并在首次打开对应语言文件或空闲时按需验证与缓存语法库。
+- **全链路按需唤醒**: `nerd-icons`、`ligature`、`flycheck`、`apheleia`、`diff-hl`、`treesit-fold`、`wgrep`、`dape`、`tramp`、`org`、`markdown` 与各硬件/脚本语言均按需延迟加载，搭配 4MB 子进程管道吞吐与 `gcmh` 空闲 GC。
 
-### 🔍 现代补全堆栈 (Vertico + Consult)
-摒弃了臃肿的传统方案，采用了轻量且强大的现代补全体系：
-- **Vertico**: 极简且高效的垂直补全界面。
-- **Orderless**: 灵活的模糊匹配算法，支持多模式过滤。
-- **Consult**: 提供极其强大的搜索与导航指令（如 `consult-line`, `consult-ripgrep`）。
-- **Marginalia**: 在补全列表中实时显示丰富的元数据（如文件大小、函数定义等）。
-- **Corfu + Cape**: 极速轻量的现代行内代码补全，告别臃肿的 Company。
+### 🔍 现代补全堆栈 (Vertico + Consult + Corfu)
+- **Vertico + Orderless + Marginalia**: 极简高效的垂直补全、多关键词模糊过滤与实时元数据展示。
+- **Consult + Embark**: 高性能全局 Ripgrep 搜索、缓冲区/符号导航与 `C-.` 上下文动作菜单。
+- **Corfu + Cape**: 极速行内补全弹窗；GUI 与 Emacs 31+ 终端 (`tty-child-frames`) 原生支持悬浮弹窗，旧版终端自动优雅回退至 Consult 行内补全。
 
 ### 🎨 深度语法支持 (Tree-sitter)
-- **原生 AST 加速**: 借助 Emacs 29/30/31 原生 **Tree-sitter**（Emacs 31 `treesit-enabled-modes` + `treesit-major-mode-remap-alist`），开启 4 级精细语法高亮（`treesit-font-lock-level = 4`），并通过 `treesit-fold` 提供多语言 AST 折叠。
-- **在线与离线自适应**: 本地联网环境支持 `treesit-auto-install-grammar` 按需拉取语法库；离线服务器（`~/.emacs.d/offline`）自动禁用联网下载，仅激活已就绪语法库并保留 `hs-minor-mode` 折叠兜底，可执行 `M-x my/treesit-status` 随时体检各语言状态。
-- **全栈语言覆盖**: 针对 SystemVerilog, Verilog, C/C++, Rust, YAML, TOML, Python, Bash, Go, JS/TS, Lua, JSON, CSS, HTML, Dockerfile 等深度适配，毫秒级冷启动。
+- **原生 AST 加速**: 借助 Emacs 29/30/31 原生 **Tree-sitter**（`treesit-enabled-modes` + `treesit-major-mode-remap-alist`），开启 4 级精细语法高亮（`treesit-font-lock-level = 4`），并通过 `treesit-fold` 提供多语言 AST 折叠（非 TS 自动回退 `hs-minor-mode`）。
+- **在线与离线自适应**: 本地联网环境支持 `treesit-auto-install-grammar` 按需拉取语法库；离线服务器（`~/.emacs.d/offline`）自动禁用联网请求，可执行 `M-x my/treesit-status` 随时体检各语言状态。
+- **全栈语言覆盖**: 深度适配 SystemVerilog, Verilog (含纯 Elisp 跨平台 `verible.filelist` 生成器与 `` `ifdef `` 分支折叠), C/C++, SystemC, Rust, Python, Bash/CSH/TCSH, Tcl/SDC, Perl, YAML, TOML, JSON, Lua, Go, TS/TSX, CSS, HTML, Dockerfile, Jinja2, Markdown (GFM 框线表格渲染) 及 EDA Filelist (`.f`/`.flist`/`.vc`)。
 
-### 🛠 现代 Emacs 30/31 新特性集成
-- **Eglot 原生 LSP**: 深度集成 Emacs 原生语言服务器客户端，按需唤醒（`C-c l ...`），零额外包依赖，极速丝滑。
-- **EditorConfig 内置支持**: 原生自动识别项目根目录 `.editorconfig` 规范团队缩进与排版。
-- **Which-Key 原生内置**: 采用 Emacs 30 官方内置的标准库，无缝呈现快捷键提示面板。
-- **自适应折行对齐 (visual-wrap-prefix)**: 消除折行时的缩进断裂，代码与列表自动跟随层级对齐。
-- **巨型日志防卡死 (so-long)**: 自动保护超长单行文件与波形仿真 log，结合 bidi 双向文字扫描禁用，彻底消除卡顿。
-- **Magit**: 深度集成 Emacs 下最强 Git 客户端，大幅提升 Git 操作效率。
-- **Org Mode**: 集成 `org-modern`，提供美观的笔记与项目管理界面。
-- **Flycheck**: 实时语法错误检查，确保代码质量。
+## 🌍 多平台与 GUI / CLI / Daemon 全场景适配
 
-## 🖥 终端 (-nw) 与 GUI 深度适配
+由 `lisp/init-platform.el` 与 `lisp/init-ui.el` 统一驱动：
 
-无论是在图形界面还是通过 SSH 连接的终端中，Gemini 都能为您提供一致且舒适的操作体验：
+### 🖥 操作系统深度适配 (Linux / macOS / Windows)
+- **Linux (X11 / Wayland / PGTK)**: 原生支持 `wl-copy` / `xclip` / `xsel`、Noto CJK 等宽对齐与 GNU `ls` 目录优先排序。
+- **macOS (Apple Silicon & Intel)**:
+  - `Command (⌘)` 映射为 `Meta (M-)`，`Option (⌥)` 映射为 `Super`，拇指键位与 Linux/Windows 完全一致。
+  - 原生暗色沉浸式标题栏、Homebrew (`/opt/homebrew/bin`) 及登录 Shell `PATH` 自动同步。
+  - `Dired` 自动检测 `gls` 或回退内置 `ls-lisp`，彻底避免 BSD `ls` 报错；`Dape` 调试自动兼容 `lldb-dap`。
+- **Windows (Native Win32 & WSL)**:
+  - 使用 `path-separator` 安全拼接 `PATH`，开启 64KB 零延迟子进程管道 (`w32-pipe-read-delay = 0`) 与 NTFS 属性读取加速。
+  - `Dired` 自动启用内置 `ls-lisp` 目录置顶；`C-c t` 终端在原生 Windows 下自动无感切换至 `Eshell`；`setup.ps1` 支持用户态免管理员权限安装字体。
 
-### 🎨 图形化界面 (GUI)
-- **精致 UI**: 采用复古温润的 **`doom-gruvbox`** 主题与 `doom-modeline` 状态栏，兼顾高对比美感与护眼舒适度。
-- **背景透明度**: 默认开启 **90% 极佳透明度**，透出终端或桌面壁纸；配套提供 `~/.emacs.d/wallpapers/` 精选 Gruvbox 暗色壁纸库。
-- **字体优化**: 预设中英文等宽对齐方案（推荐 JetBrains Mono + 微软雅黑），确保代码与表格完美对齐。
-- **图标增强**: 全面集成 `nerd-icons`，在文件管理、补全列表和状态栏中展示精美图标。
+### 🎨 GUI 与 ⌨️ CLI (`emacs -nw`) / Daemon 协同
+- **精致主题与注释视觉**: 搭载 `doom-gruvbox` 主题，所有注释统一采用**暖浅灰底色 (`#383432`) + 斜体**（并自动隔离补全与快捷键提示等 UI 面板背景），默认无白屏闪烁。
+- **字体与图标自愈**: 按操作系统自动优选英文等宽字体、中文字体与 Emoji 字体，并将内置 `fonts/NFM.ttf`（`Symbols Nerd Font Mono`）注册为符号/PUA 回退字体，确保任何平台图标不乱码。
+- **终端一等公民 (`emacs -nw` & SSH)**:
+  - 默认开启终端鼠标支持（`xterm-mouse-mode`：支持点击切窗、滚轮滚动、拖拽分隔线）与透明背景透传。
+  - **跨端剪贴板桥接**: 远程 SSH 自动通过 **ANSI OSC 52**（含 `tmux` 穿透）直写本地电脑剪贴板；本地终端自动调用 `pbcopy` / `wl-copy` / `xclip` / `clip.exe`；在 `emacs --daemon` 混合会话中 GUI 与 CLI 剪贴板互不干扰。
+  - 使用 `<M-bracketleft>` / `<M-bracketright>` 仅在 GUI 绑定标签切换，彻底消除终端 `ESC [` (CSI) 转义序列冲突。
 
-### ⌨️ 终端模式 (Terminal)
-- **轻量稳定**: 针对终端模式（`emacs -nw`）自动禁用重量级视觉特效，确保即使在低带宽或高延迟的 SSH 环境下也能丝滑操作。
-- **智能降级**: 自动检测环境并切换图标与字体显示方案，防止在不支持 Nerd Fonts 的终端中出现乱码。
-- **透明底色自适应**: 自动透出 Linux 终端自带的毛玻璃/背景图片。
-- **快捷交互**: 所有现代化补全与搜索功能在终端中保持完全一致。
+## 📦 安装与离线移植
 
-## 📦 离线移植与安装
-
-本配置专为离线 EDA/服务器环境和多机协作设计：
-
-### 1. 联网安装 (Arch Linux/Ubuntu)
-```bash
-cd ~/.emacs.d && ./setup.sh
-```
-
-### 2. 离线环境移植
-- **第一步 (联网机器)**: 运行打包脚本生成部署包：
+### 1. 联网安装
+- **Linux / macOS**:
   ```bash
-  ./pack_offline.sh
+  cd ~/.emacs.d && ./setup.sh
   ```
-  该脚本会自动清理二进制缓存与敏感隐私、预编译 `package-quickstart.el` 加速索引，生成轻量化的 `emacs_config_deploy.tar.gz` (Linux) 与 `emacs_config_deploy.zip` (Windows)。
-- **第二步 (离线机器)**: 将压缩包拷贝到目标机器并解压运行：
-  ```bash
-  tar -xzvf emacs_config_deploy.tar.gz
-  ./install.sh
+- **Windows (PowerShell，无需管理员权限)**:
+  ```powershell
+  cd $env:APPDATA\.emacs.d
+  .\setup.ps1
   ```
-  *(注：脚本具有智能路径识别，无论解压在 `~` 还是临时目录均能稳妥部署)*
-- **特性**: 
-  - 自动创建 `~/.emacs.d/offline` 标记文件，使 Emacs 进入**静默离线模式**（禁用联网更新）。
-  - 打包已包含所有 `elpa` 插件、Tree-sitter 语法包、兼容性补丁、`NFM.ttf` 图标字体及 Gruvbox 精选壁纸库。
+
+### 2. 离线环境移植 (EDA / 内网服务器)
+1. **联网机器打包**:
+   ```bash
+   ./pack_offline.sh
+   ```
+   自动清理缓存与隐私记录、预构建跨版本 `package-quickstart.el`，生成 `emacs_config_deploy.tar.gz` (Linux/macOS) 与 `emacs_config_deploy.zip` (Windows)。
+2. **离线机器部署**:
+   ```bash
+   tar -xzvf emacs_config_deploy.tar.gz
+   ./install.sh          # Windows 下运行 .\install.ps1
+   ```
+   自动写入 `~/.emacs.d/offline` 静默离线标记、配置 `libtree-sitter` 运行时并安装 `Symbols Nerd Font Mono` 字体。
 
 ## ⌨️ 常用快捷键
 
@@ -76,27 +73,23 @@ cd ~/.emacs.d && ./setup.sh
 | :--- | :--- |
 | `M-1` ~ `M-9`, `M-0` | 原生窗口直达 (1~9号窗口直切，0切末尾) |
 | `M-o` / `C-x o` | 智能窗口跳转 (Ace-window) |
+| `C-x t t` / `C-x t p` | 切换下个 / 上个工作区标签 (GUI 亦可用 `M-[` / `M-]`) |
 | `C-c C-t` | 切换背景透明度 (90% ⇄ 100%) |
-| `C-c t` / `C-c T` | Eat 现代终端 (当前窗口 / 另辟窗口新建) |
-| `C-c v` | Verilog 控制中心 (AUTO展开/Verible格式化/工程索引) |
-| `C-c l` | 原生 LSP 操作前缀 (r 重命名 / a 代码操作 / f 格式化) |
-| `C-c z` | 代码折叠（优先 Tree-sitter AST，非 TS 自动回退 HideShow：`z`/`TAB` 切换 / `c` 折叠 / `o` 展开 / `O` 递归展开 / `a` 全折 / `A` 全展） |
-| `M-s r` | 全局搜索 (Ripgrep) |
-| `M-s l` | 当前 Buffer 搜索 (Consult line) |
-| `M-i`   | 符号高亮 (Symbol Overlay: 开启/关闭当前词高亮) |
-| `M-n` / `M-p` | 在高亮的符号间跳转 (后一个/前一个) |
-| `M-j`   | 快速跳转 (Avy Timer) |
-| `M-s j` | 字符跳转 (Avy Char: 输入1个字符后跳转) |
-| `M-g i` | 跳转到符号 (Imenu) |
-| `C-x b` | 切换缓冲区 (Consult buffer) |
-| `C-x g` | 打开 Magit (Git Status) |
-| `C-c a` | 打开 Org-mode 议程与待办看板 |
-| `C-c n f` | Org-Roam 笔记查找与新建 (第二大脑) |
-| `C-c x` | 快速切换网络代理 |
-| `C-.`   | Embark 上下文智能操作 (右键菜单) |
-| `C->`   | 多光标：选中下个相同单词 (自动选中当前词) |
-| `C-<` / `C-,` | 多光标：选中上个相同单词 (自动选中当前词) |
-| `C-c C-<` | 多光标：选中所有相同单词 |
+| `C-c t` / `C-c T` | 集成终端：Linux/macOS 为 Eat，Windows 原生回退 Eshell (当前 / 另开窗口) |
+| `C-c v` | Verilog 控制中心 (AUTO展开 / Verible格式化 / 纯Elisp工程索引生成) |
+| `C-c l` | 原生 LSP 操作前缀 (`r` 重命名 / `a` 代码操作 / `f` 格式化) |
+| `C-c z` | 代码折叠（优先 Tree-sitter AST，自动回退 HideShow：`z`/`TAB` 切换 / `c` 折 / `o` 展 / `O` 递归展 / `a` 全折 / `A` 全展） |
+| `M-s r` / `M-s l` | 全局 Ripgrep 搜索 / 当前 Buffer 搜索 (Consult line) |
+| `M-i` / `M-n` / `M-p` | 符号手动高亮 (Symbol Overlay) 及前后跳转 |
+| `M-j` / `M-s j` / `M-g l` | Avy 快速跳转 (计时跳转 / 单字符跳转 / 行跳转) |
+| `M-g d` / `M-g L` | 光标历史回溯与列表 (Dogears) |
+| `M-g i` | 跳转到符号 (Consult Imenu) |
+| `C-x b` / `C-x j` | 切换缓冲区 (Consult buffer) / 跳转当前文件所在目录 (Dired) |
+| `C-x g` / `C-x u` | 打开 Magit (Git Status) / 可视化撤销树 (Vundo) |
+| `C-c a` / `C-c n f` | Org-mode 议程看板 / Org-Roam 笔记查找与新建 |
+| `C-c x` | 快速切换网络代理 (开启时在状态栏显示延迟) |
+| `C-.` | Embark 上下文智能操作 (右键菜单) |
+| `C->` / `C-<` / `C-c C-<` | 多光标：选中下个 / 上个 / 全部相同符号 |
 
 ---
-*Created by Gemini for your ultimate Emacs experience.*
+*Created by Gemini for your ultimate cross-platform Emacs experience.*

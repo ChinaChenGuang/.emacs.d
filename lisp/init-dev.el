@@ -18,21 +18,20 @@
   (use-package yasnippet-snippets :ensure nil)
   (setq yas-wrap-around-region t))
 
-;; 3. 基础语法检查
+;; 3. 基础语法检查 (默认按需局部启用 `M-x flycheck-mode'，不在启动时抢跑加载)
 (use-package flycheck
-  :init 
-  ;; 默认不全局开启，避免满屏波浪线。可以根据需要在使用的地方局部开启 (flycheck-mode)
-  ;; (global-flycheck-mode)
+  :ensure nil
+  :defer t
+  :commands (flycheck-mode global-flycheck-mode flycheck-list-errors)
   :config
   ;; 禁用 flycheck 中的 org-lint 检查器，避免报错和兼容性问题
   (setq-default flycheck-disabled-checkers
                 (append flycheck-disabled-checkers '(org-lint))))
 
-;; 4. Apheleia: 异步自动格式化 (保存时自动对齐)
+;; 4. Apheleia: 异步自动格式化 (延迟至启动完成后挂载，消除冷启动阻塞)
 (use-package apheleia
   :ensure nil
-  :init
-  (apheleia-global-mode +1))
+  :hook (emacs-startup . apheleia-global-mode))
 
 ;; 5. Sidebar & Code Map: 全局函数/标题侧边栏
 (use-package imenu-list
@@ -208,8 +207,18 @@
   :if (and (fboundp 'treesit-available-p)
            (treesit-available-p)
            (locate-library "treesit-fold"))
-  :hook ((after-init . global-treesit-fold-mode)
-         (treesit-fold-mode . my/treesit-fold-gui-indicators))
+  :defer t
+  :init
+  ;; 首次打开文件或空闲 1 秒后再激活全局 AST 折叠，零冷启动开销
+  (defun my/activate-treesit-fold-once ()
+    "Lazily enable `global-treesit-fold-mode' on first file buffer or idle."
+    (remove-hook 'find-file-hook #'my/activate-treesit-fold-once)
+    (unless (bound-and-true-p global-treesit-fold-mode)
+      (global-treesit-fold-mode 1)))
+  (add-hook 'find-file-hook #'my/activate-treesit-fold-once)
+  (unless noninteractive
+    (run-with-idle-timer 1.0 nil #'my/activate-treesit-fold-once))
+  :hook (treesit-fold-mode . my/treesit-fold-gui-indicators)
   :config
   (setq treesit-fold-summary-show t
         treesit-fold-line-count-show t

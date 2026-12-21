@@ -127,7 +127,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INSTALL_DIR="$HOME/.emacs.d"
 BACKUP_DIR="$HOME/.emacs.d.bak.$(date +%s)"
 BIN_DIR="$HOME/bin"
-FONT_DIR="$HOME/.local/share/fonts"
+if [[ "$(uname -s)" == "Darwin" ]]; then
+    FONT_DIR="$HOME/Library/Fonts"
+else
+    FONT_DIR="$HOME/.local/share/fonts"
+fi
 
 echo ">>> 🚀 开始部署 Gemini Emacs 配置..."
 
@@ -264,20 +268,26 @@ if ((Test-Path $SourceBin) -and (Get-ChildItem $SourceBin)) {
     Copy-Item -Path (Join-Path $SourceBin "*") -Destination $BinDir -Recurse -Force
 }
 
-# 4. 安装字体
+# 4. 安装字体 (用户态免管理员权限安装)
 $FontDir = Join-Path $DistDir "fonts"
-if (Test-Path $FontDir) {
-    Write-Host ">>> 🎨 正在安装适配字体..." -ForegroundColor Yellow
-    $TargetFontPath = Join-Path $env:windir "Fonts\NFM.ttf"
-    if (-not (Test-Path $TargetFontPath)) {
-        try {
-            Copy-Item -Path (Join-Path $FontDir "NFM.ttf") -Destination $TargetFontPath -Force
-            $RegPath = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"
-            New-ItemProperty -Path $RegPath -Name "JetBrainsMono Nerd Font Mono (TrueType)" -Value "NFM.ttf" -PropertyType String -Force | Out-Null
-            Write-Host "✅ 字体安装成功。" -ForegroundColor Green
-        } catch {
-            Write-Host "⚠️  字体安装失败(可能需要管理员权限运行)。请手动安装 $FontDir 中的字体。" -ForegroundColor Red
+$SourceFont = Join-Path $FontDir "NFM.ttf"
+if (Test-Path $SourceFont) {
+    Write-Host ">>> 🎨 正在安装适配字体 (Symbols Nerd Font Mono)..." -ForegroundColor Yellow
+    $UserFontsDir = Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Fonts"
+    if (-not (Test-Path $UserFontsDir)) {
+        New-Item -ItemType Directory -Path $UserFontsDir -Force | Out-Null
+    }
+    $TargetFontPath = Join-Path $UserFontsDir "NFM.ttf"
+    try {
+        if (-not (Test-Path $TargetFontPath)) {
+            Copy-Item -Path $SourceFont -Destination $TargetFontPath -Force
         }
+        $RegPath = "HKCU:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"
+        if (-not (Test-Path $RegPath)) { New-Item -Path $RegPath -Force | Out-Null }
+        New-ItemProperty -Path $RegPath -Name "Symbols Nerd Font Mono (TrueType)" -Value $TargetFontPath -PropertyType String -Force | Out-Null
+        Write-Host "✅ 字体安装成功。" -ForegroundColor Green
+    } catch {
+        Write-Host "⚠️  字体自动安装失败，请手动右键安装 $SourceFont。" -ForegroundColor Red
     }
 }
 

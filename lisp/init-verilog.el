@@ -446,18 +446,47 @@ Provides transparent error reporting if syntax errors prevent formatting."
       (message "✅ 文件已缩进 (传统模式)"))))
 
 (defun my/verilog-generate-filelist ()
-  "Generate verible.filelist for current project to resolve macro & UVM indexing."
+  "Generate `verible.filelist' natively in Elisp (works on Linux, macOS, and Windows)."
   (interactive)
-  (let ((default-directory (or (locate-dominating-file default-directory ".git")
-                               default-directory)))
-    (if (executable-find "gen-verible-project.sh")
-        (progn
-          (message "🔍 正在扫描项目并生成 verible.filelist...")
-          (shell-command "gen-verible-project.sh")
-          (when (fboundp 'eglot-reconnect)
-            (ignore-errors (call-interactively 'eglot-reconnect)))
-          (message "✅ 成功生成 verible.filelist 并更新 LSP 索引！"))
-      (message "❌ 未找到 gen-verible-project.sh 脚本"))))
+  (let* ((root (expand-file-name
+                (or (locate-dominating-file default-directory ".git")
+                    default-directory)))
+         (output-file (expand-file-name "verible.filelist" root))
+         (skip-dir-re "\\`\\(\\.\\|\\.git\\|csrc\\|simv\\.daidir\\|obj_dir\\|xcelium\\.d\\|INCA_libs\\|work\\)\\'")
+         (incdirs '("."))
+         (sources nil))
+    (message "🔍 正在扫描工程并生成 verible.filelist (%s)..." root)
+    (cl-labels
+        ((walk (dir)
+           (dolist (entry (directory-files dir t "\\`[^.]"))
+             (let ((name (file-name-nondirectory entry)))
+               (cond
+                ((file-symlink-p entry) nil)
+                ((file-directory-p entry)
+                 (unless (string-match-p skip-dir-re name)
+                   (let ((rel (file-relative-name entry root)))
+                     (push (concat "./" (replace-regexp-in-string "\\\\" "/" rel)) incdirs))
+                   (walk entry)))
+                ((string-match-p "\\.\\(sv\\|svh\\|v\\|vh\\)\\'" name)
+                 (let ((rel (file-relative-name entry root)))
+                   (push (concat "./" (replace-regexp-in-string "\\\\" "/" rel)) sources))))))))
+      (walk root))
+    (setq incdirs (nreverse incdirs)
+          sources (sort (nreverse sources) #'string<))
+    (with-temp-file output-file
+      (dolist (d incdirs)
+        (insert "+incdir+" d "\n"))
+      (when-let* ((uvm-home (getenv "UVM_HOME"))
+                  ((not (string-empty-p uvm-home)))
+                  (uvm-src (replace-regexp-in-string "\\\\" "/" (expand-file-name "src" uvm-home)))
+                  ((file-directory-p uvm-src)))
+        (insert "+incdir+" uvm-src "\n"))
+      (dolist (src sources)
+        (insert src "\n")))
+    (when (and (fboundp 'eglot-current-server) (eglot-current-server))
+      (ignore-errors (eglot-reconnect (eglot-current-server))))
+    (message "✅ 已生成 verible.filelist (%d 个目录, %d 个源文件)！"
+             (length incdirs) (length sources))))
 
 ;; ----------------------------------------------------------------------
 ;; Verilog Control Center (Transient)

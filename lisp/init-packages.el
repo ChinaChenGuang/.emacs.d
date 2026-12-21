@@ -1,69 +1,94 @@
-;;; -*- lexical-binding: t -*-
+;;; init-packages.el --- Fast Package Quickstart & Native use-package -*- lexical-binding: t -*-
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;
-;; Package Management Configuration (Official Sources)
+;; Package Management Configuration (Zero-Overhead Quickstart + Official Mirrors)
 ;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(require 'package)
+(defconst my/package-user-dir
+  (expand-file-name "elpa" user-emacs-directory)
+  "Directory containing installed ELPA packages.")
 
-;; 1. Repository Configuration
-(setq package-user-dir (expand-file-name "elpa" user-emacs-directory))
-(unless (featurep 'init-offline)
-  (setq package-archives
-        '(("gnu"    . "https://elpa.gnu.org/packages/")
-          ("nongnu" . "https://elpa.nongnu.org/nongnu/")
-          ("melpa"  . "https://melpa.org/packages/"))))
+(defconst my/package-quickstart-file
+  (expand-file-name "package-quickstart.el" user-emacs-directory)
+  "Precomputed autoload and `load-path' cache file.")
 
-;; 2. Performance & Security Settings
-(setq package-check-signature nil) ;; Faster, avoids GPG issues in some envs
-(setq url-queue-timeout 30)
+(setq package-user-dir my/package-user-dir
+      package-quickstart t
+      package-quickstart-file my/package-quickstart-file
+      package-check-signature nil
+      url-queue-timeout 30)
 
-;; 2.5 Compatibility Layer (compat, use-package polyfills for cross-version support)
-(let ((compat-elpa (car (file-expand-wildcards (expand-file-name "elpa/compat-*" user-emacs-directory))))
-      (compat-bundled (expand-file-name "lisp/compat" user-emacs-directory)))
-  (when (and compat-elpa (file-directory-p compat-elpa))
-    (add-to-list 'load-path compat-elpa))
+;; 1. Defer heavy `package.el' (`url', `epg', `tabulated-list') configuration
+;;    until the user actually invokes `list-packages' or `package-install'.
+(with-eval-after-load 'package
+  (setq package-user-dir my/package-user-dir
+        package-quickstart t
+        package-quickstart-file my/package-quickstart-file
+        package-check-signature nil)
+  (unless (bound-and-true-p my/emacs-offline-p)
+    (setq package-archives
+          '(("gnu"    . "https://elpa.gnu.org/packages/")
+            ("nongnu" . "https://elpa.nongnu.org/nongnu/")
+            ("melpa"  . "https://melpa.org/packages/")))))
+
+;; 2. Compatibility Layer (`lisp/compat' appended at END of `load-path'!)
+;;    IMPORTANT: Appending (`t') ensures Emacs 29/30/31 uses its fast built-in
+;;    native-compiled `use-package', `bind-key', and `which-key', while older
+;;    Emacs 28 environments seamlessly fall back to bundled polyfills.
+(let ((compat-bundled (expand-file-name "lisp/compat" user-emacs-directory)))
   (when (file-directory-p compat-bundled)
-    (add-to-list 'load-path compat-bundled)))
-(require 'compat nil t)
+    (add-to-list 'load-path compat-bundled t)))
+
+;; 3. Fast-Path Package Activation
+;;    If `package-quickstart.elc' (or `.el') exists, load it directly in ~5ms
+;;    without loading `package.el' or scanning 100+ `elpa/' subdirectories!
+(let ((qs-elc (concat my/package-quickstart-file "c")))
+  (cond
+   ((file-readable-p qs-elc)
+    (load qs-elc nil t t))
+   ((file-readable-p my/package-quickstart-file)
+    (load my/package-quickstart-file nil t t))
+   (t
+    ;; Fallback for fresh deployments without a prebuilt quickstart index
+    (require 'package)
+    (package-initialize)
+    (when (and (bound-and-true-p my/emacs-offline-p)
+               (not package-activated-list)
+               (file-directory-p my/package-user-dir))
+      (let ((default-directory my/package-user-dir))
+        (normal-top-level-add-subdirs-to-load-path))
+      (package-activate-all)))))
+
+;; Load `compat' only after `load-path' is populated by quickstart
 (when (< emacs-major-version 31)
+  (require 'compat nil t)
   (require 'compat-31 nil t))
 
-;; 3. Initialization (Fast Package Quickstart)
-(setq package-quickstart t)
-(setq package-quickstart-file (expand-file-name "package-quickstart.el" user-emacs-directory))
-(package-initialize)
-
-;; 4. Offline Activation (Handles manually copied elpa directory)
-(when (featurep 'init-offline)
-  (unless package--quickstart-pkgs
-    (let ((default-directory package-user-dir))
-      (when (file-directory-p default-directory)
-        (normal-top-level-add-subdirs-to-load-path)))
-    (unless package-activated-list
-      (package-activate-all))))
-
 (defun my/package-quickstart-rebuild ()
-  "重新生成 package-quickstart.el，将所有包索引预编译为单一文件，大幅压缩启动时间。"
+  "Rebuild and byte-compile `package-quickstart.el' for instant startup."
   (interactive)
+  (require 'package)
+  (unless package--initialized
+    (package-initialize))
   (package-quickstart-refresh)
-  (message "✅ package-quickstart.el 索引已重新生成！"))
+  (when (file-readable-p my/package-quickstart-file)
+    (byte-compile-file my/package-quickstart-file))
+  (message "package-quickstart.el(.elc) index rebuilt."))
 
-;; 5. Bootstrap `use-package`
-(unless (package-installed-p 'use-package)
-  (unless (locate-library "use-package")
-    (if (featurep 'init-offline)
-        (warn "Critical: use-package is missing in offline mode.")
-      (progn
-        (message "Installing use-package...")
-        ;; Removed automatic package-refresh-contents to prevent network hangs
-        (package-install 'use-package)))))
+;; 4. Bootstrap `use-package' (built-in on Emacs 29+, fallback for older Emacs)
+(unless (require 'use-package nil t)
+  (if (bound-and-true-p my/emacs-offline-p)
+      (warn "Critical: `use-package' is missing in offline mode.")
+    (require 'package)
+    (unless package--initialized (package-initialize))
+    (package-install 'use-package)
+    (require 'use-package)))
 
-;; 6. Global use-package defaults
-(require 'use-package)
-;; 无论在线离线，启动时绝对不自动去外网下载缺失的包，防止网络卡死
-(setq use-package-always-ensure nil)
+;; Never block startup with network package checks; expand macros minimally.
+(setq use-package-always-ensure nil
+      use-package-expand-minimally (not init-file-debug)
+      use-package-compute-statistics init-file-debug)
 
 (provide 'init-packages)
 ;;; init-packages.el ends here

@@ -1,32 +1,34 @@
-;;; init-debug.el --- Debug Adapter Protocol Support (Dape) -*- lexical-binding: t -*-
+;;; init-debug.el --- Cross-Platform Debug Adapter Protocol (Dape) -*- lexical-binding: t -*-
 
-;; 1. Dape (Debug Adapter Protocol for Emacs)
-;; 现代化的调试客户端，类似 Eglot 的设计哲学
+;; 1. Dape (Debug Adapter Protocol for Emacs — lightweight Eglot-style debugger)
 (use-package dape
   :ensure nil
-  :bind (("<f5>" . dape-continue)
-         ("<f9>" . dape-breakpoint-toggle)
-         ("<f10>" . dape-next)
-         ("<f11>" . dape-step-in)
+  :defer t
+  :bind (("<f5>"    . dape-continue)
+         ("<f9>"    . dape-breakpoint-toggle)
+         ("<f10>"   . dape-next)
+         ("<f11>"   . dape-step-in)
          ("<S-f11>" . dape-step-out)
          ("C-x t d" . dape)
          ("C-x t q" . dape-kill))
   :config
-  ;; 自动开启提示
-  (add-hook 'dape-on-start-functions 'dape-info-widgets-setup)
-  
-  ;; 配合 Popper 管理调试窗口
+  (add-hook 'dape-on-start-functions #'dape-info-widgets-setup)
+
   (with-eval-after-load 'popper
     (add-to-list 'popper-reference-buffers "\\*dape-.*\\*"))
 
-  ;; 默认配置：为 C++ (gdb) 增加一些默认项
-  (add-to-list 'dape-configs
-               `(gdb-debug
-                 modes (c-mode c++-mode )
-                 command "gdb"
-                 command-args ("--interpreter=dap")
-                 :request "launch"
-                 :program "a.out")))
+  ;; Cross-platform C / C++ / Rust native debug profile (GDB on Linux/Windows, LLDB fallback on macOS)
+  (let ((use-lldb (and my/is-mac
+                       (not (executable-find "gdb"))
+                       (or (executable-find "lldb-dap")
+                           (executable-find "lldb-vscode")))))
+    (add-to-list 'dape-configs
+                 `(native-debug
+                   modes (c-mode c-ts-mode c++-mode c++-ts-mode rust-mode rust-ts-mode)
+                   command ,(or use-lldb "gdb")
+                   command-args ,(if use-lldb '() '("--interpreter=dap"))
+                   :request "launch"
+                   :program ,(if my/is-windows "a.exe" "a.out")))))
 
 (provide 'init-debug)
 ;;; init-debug.el ends here

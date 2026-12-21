@@ -9,8 +9,8 @@
   :ensure nil
   :hook ((org-mode . org-indent-mode)
          (org-mode . visual-line-mode))
-  :bind (("C-c a" . org-agenda)
-         ("C-c c" . org-capture)
+  :bind (("C-c a"   . org-agenda)
+         ("C-c c"   . org-capture)
          ("C-c n L" . org-store-link)
          ("C-c n S" . my/org-sync-gdrive)
          ("C-c n f" . org-roam-node-find)
@@ -117,6 +117,7 @@
 ;; --- 5.5 Org-Modern-Indent (修复 org-indent-mode 下代码块缩进引导线) ---
 (use-package org-modern-indent
   :ensure nil
+  :if (locate-library "org-modern-indent")
   :commands org-modern-indent-mode
   :init
   (add-hook 'org-mode-hook #'org-modern-indent-mode 90))
@@ -128,16 +129,18 @@
   :commands (org-roam-node-find org-roam-node-insert org-roam-buffer-toggle org-roam-db-autosync-mode)
   :init
   ;; 延迟在 Emacs 空闲 3 秒后，或者在用户调用命令时，再启动后台数据库同步，彻底消除启动卡顿
+  (setq org-roam-completion-everywhere t)
   (run-with-idle-timer 3 nil
     (lambda ()
-      (when (file-directory-p (expand-file-name "roam" (or (bound-and-true-p org-directory) "~/org")))
-        (require 'org-roam)
-        (unless (bound-and-true-p org-roam-db-autosync-mode)
-          (org-roam-db-autosync-mode 1)))))
-  :custom
-  (org-roam-directory (file-truename "~/org/roam"))
-  (org-roam-completion-everywhere t)
+      (let ((roam-dir (expand-file-name "roam" (or (bound-and-true-p org-directory) "~/org"))))
+        (when (file-directory-p roam-dir)
+          (require 'org-roam)
+          (unless (bound-and-true-p org-roam-db-autosync-mode)
+            (org-roam-db-autosync-mode 1))))))
   :config
+  (let ((roam-dir (expand-file-name "roam" (or (bound-and-true-p org-directory) "~/org"))))
+    (make-directory roam-dir t)
+    (setq org-roam-directory (file-truename roam-dir)))
   (unless (bound-and-true-p org-roam-db-autosync-mode)
     (org-roam-db-autosync-mode 1))
   
@@ -195,11 +198,18 @@
 
 (use-package valign
   :ensure nil
-  :hook (org-mode . valign-mode))
+  :defer t
+  :init
+  ;; Pixel-aligned Org tables require graphical font metrics; skip in CLI (`-nw')
+  (add-hook 'org-mode-hook
+            (lambda ()
+              (when (my/gui-p)
+                (valign-mode 1)))))
 
 ;; --- 10. Org-Download: 截图与剪贴板贴图 (相对路径 ./images/) ---
 (use-package org-download
   :ensure nil
+  :if (locate-library "org-download")
   :after org
   :hook (dired-mode . org-download-enable)
   :bind (:map org-mode-map
@@ -211,12 +221,16 @@
                 org-download-heading-lvl nil
                 org-download-timestamp "%Y%m%d-%H%M%S_"
                 org-download-image-org-width 700)
-  (when (executable-find "maim")
-    (setq org-download-screenshot-method "maim -s %s")))
+  (cond
+   ((and (bound-and-true-p my/is-mac) (executable-find "screencapture"))
+    (setq org-download-screenshot-method "screencapture -i %s"))
+   ((executable-find "maim")
+    (setq org-download-screenshot-method "maim -s %s"))))
 
 ;; --- 11. Ob-Mermaid: 文档内绘制 Mermaid 架构图/时序图 ---
 (use-package ob-mermaid
   :ensure nil
+  :if (locate-library "ob-mermaid")
   :after org
   :config
   (when-let* ((mmdc (executable-find "mmdc")))
@@ -227,28 +241,34 @@
 ;; --- 12. TOC-Org: 保存时自动维护带 :TOC: 标签的目录 ---
 (use-package toc-org
   :ensure nil
+  :if (locate-library "toc-org")
   :hook (org-mode . toc-org-mode))
 
 ;; --- 13. LaTeX 公式增强: Org-Fragtog 自动预览 + CDLaTeX 快速输入 ---
 (use-package org-fragtog
   :ensure nil
+  :if (locate-library "org-fragtog")
   :hook (org-mode . org-fragtog-mode))
 
 (use-package cdlatex
   :ensure nil
+  :if (locate-library "cdlatex")
   :hook (org-mode . turn-on-org-cdlatex))
 
 ;; --- 14. 文档导出增强 (代码高亮 HTML / GitHub Markdown / Pandoc) ---
 (use-package htmlize
   :ensure nil
+  :if (locate-library "htmlize")
   :defer t)
 
 (use-package ox-gfm
   :ensure nil
+  :if (locate-library "ox-gfm")
   :after ox)
 
 (use-package ox-pandoc
   :ensure nil
+  :if (locate-library "ox-pandoc")
   :after ox
   :init
   (setq org-pandoc-check-version nil))
@@ -256,6 +276,7 @@
 ;; --- 15. Denote: 轻量纯文件命名式技术笔记 (无数据库，极适合网盘同步) ---
 (use-package denote
   :ensure nil
+  :if (locate-library "denote")
   :commands (denote denote-open-or-create denote-link denote-rename-file)
   :bind (("C-c n d" . denote))
   :config
@@ -269,6 +290,7 @@
 
 (use-package consult-denote
   :ensure nil
+  :if (locate-library "consult-denote")
   :commands (consult-denote-find consult-denote-grep)
   :bind (("C-c n D" . consult-denote-find))
   :config

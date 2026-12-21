@@ -1,128 +1,87 @@
-;;; -*- lexical-binding: t -*-
+;;; init-misc.el --- Smart Editing, Cross-OS Dired, Terminal & Navigation -*- lexical-binding: t -*-
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;
 ;; Miscellaneous Tools & Smart Editing
 ;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; 1. Which-key: 快捷键弹出提示 (Emacs 30+ 官方原生内置标准库)
+;; 1. Which-key: Keybinding popup hints (Built-in on Emacs 30+)
 (use-package which-key
   :ensure nil
   :hook (emacs-startup . which-key-mode)
-  :config
+  :init
   (setq which-key-idle-delay 0.3
         which-key-idle-secondary-delay 0.05
         which-key-add-column-padding 1))
 
-;; 2. Recentf: Track recent files
+;; 2. Recentf: Track recently visited files
 (use-package recentf
+  :ensure nil
   :hook (emacs-startup . recentf-mode)
-  :config
-  (setq recentf-max-menu-items 25
-        recentf-max-saved-items 25
+  :init
+  (setq recentf-max-menu-items 50
+        recentf-max-saved-items 100
+        ;; Never stat remote TRAMP/NFS paths during startup
         recentf-auto-cleanup 'never))
 
-;; 3. Smartparens: Auto-pairing & Jumping
+;; 3. Smartparens: Structural Auto-Pairing & Wrapping
 (use-package smartparens
   :ensure nil
   :hook (prog-mode . smartparens-mode)
   :config
   (require 'smartparens-config)
-  
-  ;; 开启区域自动包裹：选中一段代码后，按下 { [ ( 会自动包裹而不是替换
   (setq sp-autowrap-region t)
-  
-  ;; --- SystemVerilog / Verilog Specific Enhancements ---
-  
-  ;; Helper: Handle newline and indentation for keyword pairs
-  (defun my/sp-verilog-indent-post-handler (id action context)
-    (when (eq action 'insert)
-      (save-excursion
-        (newline-and-indent)
-        (forward-line -1)
-        (indent-according-to-mode))))
 
-  (sp-with-modes '(verilog-mode verilog-ts-mode)
-    ;; Basic Braces
-    (sp-local-pair "{" "}" :post-handlers '(("| " "SPC") ("|\\n[i]" "RET")))
-    (sp-local-pair "(" ")" :post-handlers '(("| " "SPC")))
-    (sp-local-pair "[" "]" :post-handlers '(("| " "SPC")))
+  ;; SystemVerilog / Verilog Enhancements
+  (let ((sv-modes '(verilog-mode verilog-ts-mode)))
+    (sp-local-pair sv-modes "{" "}" :post-handlers '(("| " "SPC") ("|\\n[i]" "RET")))
+    (sp-local-pair sv-modes "(" ")" :post-handlers '(("| " "SPC")))
+    (sp-local-pair sv-modes "[" "]" :post-handlers '(("| " "SPC")))
+    ;; Keyword pairs for wrapping & navigation only (no intrusive auto-insert)
+    (dolist (pair '(("begin"      . "end")
+                    ("class"      . "endclass")
+                    ("module"     . "endmodule")
+                    ("task"       . "endtask")
+                    ("function"   . "endfunction")
+                    ("covergroup" . "endgroup")
+                    ("fork"       . "join")
+                    ("generate"   . "endgenerate")))
+      (sp-local-pair sv-modes (car pair) (cdr pair)
+                     :when '(sp-in-code-p)
+                     :actions '(navigate wrap))))
 
-    ;; Keyword Pairs: Only for Wrapping and Navigation
-    ;; We remove 'insert' to avoid "beginend" jamming and conflicts with 
-    ;; verilog-mode's own abbrev/template system or yasnippet.
-    (sp-local-pair "begin" "end"
-                   :when '(sp-in-code-p)
-                   :actions '(navigate wrap))
-    
-    (sp-local-pair "class" "endclass"
-                   :when '(sp-in-code-p)
-                   :actions '(navigate wrap))
-    
-    (sp-local-pair "module" "endmodule"
-                   :when '(sp-in-code-p)
-                   :actions '(navigate wrap))
-    
-    (sp-local-pair "task" "endtask"
-                   :when '(sp-in-code-p)
-                   :actions '(navigate wrap))
-    
-    (sp-local-pair "function" "endfunction"
-                   :when '(sp-in-code-p)
-                   :actions '(navigate wrap))
-    
-    (sp-local-pair "covergroup" "endgroup"
-                   :when '(sp-in-code-p)
-                   :actions '(navigate wrap))
-    
-    (sp-local-pair "fork" "join"
-                   :when '(sp-in-code-p)
-                   :actions '(navigate wrap))
+  :bind (:map smartparens-mode-map
+              ("C-M-f" . sp-forward-sexp)
+              ("C-M-b" . sp-backward-sexp)
+              ("C-%"   . my/smart-jump-match)
+              ("M-("   . sp-wrap-round)
+              ("M-["   . nil) ;; Keep M-[ clear in terminal frames
+              ("M-{"   . sp-wrap-curly)
+              ("C-c b" . my/sp-wrap-with-begin-end)))
 
-    (sp-local-pair "generate" "endgenerate"
-                   :when '(sp-in-code-p)
-                   :actions '(navigate wrap)))
-
-  :bind
-  (:map smartparens-mode-map
-        ("C-M-f" . sp-forward-sexp)
-        ("C-M-b" . sp-backward-sexp)
-        ("C-%" . my/smart-jump-match)
-        ;; Wrapping Shortcuts
-        ("M-(" . sp-wrap-round)
-        ("M-[" . sp-wrap-square)
-        ("M-{" . sp-wrap-curly)
-        ;; SystemVerilog 特色包裹：选中区域按 C-c b 快速包裹 begin...end 并自动格式化
-        ("C-c b" . my/sp-wrap-with-begin-end)))
-
-;; Helper: Wrap region with begin/end and indent
 (defun my/sp-wrap-with-begin-end ()
-  "Wrap the current region with begin/end, ensuring they align and are correctly indented."
+  "Wrap active region with SystemVerilog `begin ... end' and re-indent."
   (interactive)
   (if (use-region-p)
       (let* ((beg (region-beginning))
              (end (region-end))
              (end-marker (copy-marker end t)))
         (save-excursion
-          ;; 1. 处理结尾：插入换行与 end
           (goto-char end-marker)
           (unless (bolp) (insert "\n"))
           (insert "end")
           (let ((final-pos (point)))
-            ;; 2. 处理开头：插入 begin 与换行
             (goto-char beg)
             (insert "begin\n")
-            ;; 3. 对整个区域重新缩进，Verilog-mode 会自动对齐 begin/end
             (indent-region beg final-pos))))
     (message "No region selected to wrap.")))
 
-;; Custom Helper Function for "Magic Jump" (C-%)
 (defun my/smart-jump-match ()
-  "Smartly jump to the matching parenthesis or keyword."
+  "Jump between matching delimiters or Verilog block keywords."
   (interactive)
   (cond
-   ((looking-at "\\s\(") (sp-forward-sexp))
-   ((looking-at "\\s\)") (sp-backward-sexp))
+   ((looking-at "\\s(") (sp-forward-sexp))
+   ((looking-at "\\s)") (sp-backward-sexp))
    ((derived-mode-p 'verilog-mode)
     (let ((pt (point)))
       (verilog-forward-sexp)
@@ -130,9 +89,7 @@
         (verilog-backward-sexp))))
    (t (sp-backward-up-sexp))))
 
-;; ----------------------------------------------------------------------
-;; 4. Avy: Fast Cursor Movement (Jump to anywhere)
-;; ----------------------------------------------------------------------
+;; 4. Avy: Instant on-screen jump
 (use-package avy
   :ensure nil
   :bind (("M-j"   . avy-goto-char-timer)
@@ -143,11 +100,7 @@
   (setq avy-timeout-seconds 0.3
         avy-all-windows t))
 
-
-
-;; ----------------------------------------------------------------------
-;; 5. Native Window Numbering (M-1 ~ M-9, M-0: 纯原生实现，无需老旧插件)
-;; ----------------------------------------------------------------------
+;; 5. Native Window Numbering (`M-1' ~ `M-9', `M-0')
 (defun my/select-window-by-number (n)
   "Select the N-th window in the current frame (1-indexed)."
   (interactive "nWindow number: ")
@@ -171,64 +124,70 @@
                          (target (or (nth 9 windows) (car (last windows)))))
                     (when target (select-window target)))))
 
-;; ----------------------------------------------------------------------
+;; 6. Crux: Pragmatic editing helpers (no `C-c t' collision with Eat terminal)
 (use-package crux
   :ensure nil
-  :bind (("C-a"   . crux-move-beginning-of-line)
-         ("C-c d" . crux-duplicate-current-line-or-region)
+  :bind (("C-a"     . crux-move-beginning-of-line)
+         ("C-c d"   . crux-duplicate-current-line-or-region)
          ("C-c M-d" . crux-duplicate-and-comment-current-line-or-region)
-         ("C-c k" . crux-kill-whole-line)
-         ("C-c o" . crux-smart-open-line-above)
-         ("C-c O" . crux-smart-open-line)
-         ("C-c r" . crux-rename-file-and-buffer)
-         ("C-c t" . crux-visit-term-buffer)
-         ("C-c N" . crux-cleanup-buffer-or-region)
-         ("C-c f" . crux-recentf-find-file)
-         ("C-c D" . crux-delete-file-and-buffer)))
+         ("C-c k"   . crux-kill-whole-line)
+         ("C-c o"   . crux-smart-open-line-above)
+         ("C-c O"   . crux-smart-open-line)
+         ("C-c r"   . crux-rename-file-and-buffer)
+         ("C-c N"   . crux-cleanup-buffer-or-region)
+         ("C-c f"   . crux-recentf-find-file)
+         ("C-c D"   . crux-delete-file-and-buffer)))
 
-;; ----------------------------------------------------------------------
-;; 7. Expand Region: Semantic selection
-;; ----------------------------------------------------------------------
+;; 7. Expand Region: Semantic incremental selection
 (use-package expand-region
   :ensure nil
   :bind ("C-=" . er/expand-region))
 
-;; ----------------------------------------------------------------------
-;; 8. Dired: Robust Native File Manager (NFS Friendly)
-;; ----------------------------------------------------------------------
-;; 在芯片开发/企业 NFS 存储环境下，高度并发和使用大量缓存的 Dirvish 容易
-;; 触发 "Stale file handle" 错误。因此我们使用最稳如老狗的原生 Dired。
+;; 8. Dired: Cross-Platform Native File Manager (Linux / macOS / Windows + NFS Safe)
+;;    - Linux: GNU `ls -alh --group-directories-first'
+;;    - macOS: Uses Homebrew `gls' if available, else built-in `ls-lisp' (avoids BSD `ls' crash!)
+;;    - Windows: Uses built-in `ls-lisp' with directories sorted first (fast NTFS listing)
 (use-package dired
   :ensure nil
   :bind (("C-x C-j" . dired-jump)
          ("C-x j"   . dired-jump))
   :config
-  (setq dired-dwim-target t)
-  (setq dired-listing-switches "-alh --group-directories-first")
-  ;; 开启 dired-x 增强特性
+  (setq dired-dwim-target t
+        dired-recursive-copies 'always
+        dired-recursive-deletes 'top
+        dired-kill-when-opening-new-dired-buffer t)
+  (cond
+   (my/is-windows
+    (require 'ls-lisp)
+    (setq ls-lisp-use-insert-directory-program nil
+          ls-lisp-dirs-first t
+          ls-lisp-ignore-case t
+          ls-lisp-verbosity nil
+          dired-listing-switches "-alh"))
+   (my/is-mac
+    (if-let* ((gls (executable-find "gls")))
+        (setq insert-directory-program gls
+              dired-listing-switches "-alh --group-directories-first")
+      (require 'ls-lisp)
+      (setq ls-lisp-use-insert-directory-program nil
+            ls-lisp-dirs-first t
+            dired-listing-switches "-alh")))
+   (t
+    (setq dired-listing-switches "-alh --group-directories-first")))
   (require 'dired-x))
 
-;; ----------------------------------------------------------------------
-;; 9. Multiple Cursors: Edit multiple lines/matches simultaneously
-;; ----------------------------------------------------------------------
-;; 使用官方推荐的 symbol 系列命令，可以精确匹配整个单词/符号，避免误选子字符串
+;; 9. Multiple Cursors
 (use-package multiple-cursors
   :ensure nil
-  :bind (("C-S-c C-S-c" . mc/edit-lines)
-         ("C-c C-<"     . mc/mark-all-symbols-like-this)
-         ("C-M-m"       . mc/mark-all-dwim)
-         ("C->"         . mc/mark-next-symbol-like-this)
-         ("C-<"         . mc/mark-previous-symbol-like-this)
-         ("C-,"         . mc/mark-previous-symbol-like-this)
+  :bind (("C-S-c C-S-c"   . mc/edit-lines)
+         ("C-c C-<"       . mc/mark-all-symbols-like-this)
+         ("C-M-m"         . mc/mark-all-dwim)
+         ("C->"           . mc/mark-next-symbol-like-this)
+         ("C-<"           . mc/mark-previous-symbol-like-this)
+         ("C-,"           . mc/mark-previous-symbol-like-this)
          ("C-S-<mouse-1>" . mc/add-cursor-on-click)))
 
-;; ----------------------------------------------------------------------
-;; 8. Symbol Overlay: Highlight symbols and jump between them (On-Demand)
-;; ----------------------------------------------------------------------
-;; Usage:
-;; - M-i : Toggle highlight for symbol at point (手动开启/关闭，严禁后台自动变黄)
-;; - M-n / M-p : Move to next/previous highlight
-;; - M-s n / M-s p : Global jump to next/previous occurrence
+;; 10. Symbol Overlay (Manual `M-i' only; zero background auto-yellowing)
 (use-package symbol-overlay
   :ensure nil
   :bind (("M-i"   . symbol-overlay-put)
@@ -237,76 +196,93 @@
          ("M-s n" . symbol-overlay-switch-forward)
          ("M-s p" . symbol-overlay-switch-backward))
   :config
-  ;; 彻底关闭后台 idle 自动高亮，严禁在光标移动、mark set 或粘贴后自动添加黄色临时高亮
   (setq symbol-overlay-idle-time 0))
 
-;; ----------------------------------------------------------------------
-;; 10. Vundo: Visual Undo Tree
-;; ----------------------------------------------------------------------
+;; 11. Vundo: Visual Undo Tree
 (use-package vundo
   :ensure nil
   :bind ("C-x u" . vundo)
   :config
-  (setq vundo-glyph-alist vundo-unicode-symbols)
-  ;; 限制 vundo 窗口高度，保持极简
-  (setq vundo-window-side 'bottom))
+  (setq vundo-glyph-alist vundo-unicode-symbols
+        vundo-window-side 'bottom))
 
-;; ----------------------------------------------------------------------
-;; 11. wgrep: Writable Grep buffers
-;; ----------------------------------------------------------------------
+;; 12. wgrep: Writable Grep Buffers (Deferred until grep/ripgrep export)
 (use-package wgrep
   :ensure nil
+  :defer t
   :config
-  (setq wgrep-auto-save-buffer t)
-  (setq wgrep-change-readonly-file t))
+  (setq wgrep-auto-save-buffer t
+        wgrep-change-readonly-file t))
 
-;; ----------------------------------------------------------------------
-;; 12. Eat: Modern Terminal Emulator (Emulate A Terminal)
-;; ----------------------------------------------------------------------
-(defun my/eat-new-or-toggle (&optional arg)
-  "打开或新建一个独立的 Eat 终端。
-如果当前 buffer 已经是 Eat 终端，再次按下可新建独立会话（*eat*<2>, *eat*<3>...）；
-或者传入前缀参数 C-u C-c t 直接新建。"
+;; 13. Cross-Platform Integrated Terminal (`C-c t' / `C-c T')
+;;     - Linux & macOS: Modern `eat' terminal emulator
+;;     - Native Windows (`windows-nt'): Graceful fallback to built-in `eshell'
+;;       (since POSIX PTY is unavailable on native Win32)
+(defun my/terminal-here (&optional arg)
+  "Open or create an integrated terminal in the current window.
+Uses `eat' on Linux/macOS and `eshell' on native Windows."
   (interactive "P")
-  (if (or arg (derived-mode-p 'eat-mode))
-      (eat nil t)
-    (eat)))
+  (if (eq system-type 'windows-nt)
+      (eshell (or arg (derived-mode-p 'eshell-mode)))
+    (require 'eat)
+    (if (or arg (derived-mode-p 'eat-mode))
+        (eat nil t)
+      (eat))))
 
-(defun my/eat-other-window-new (&optional arg)
-  "在另一个窗口打开或新建一个独立的 Eat 终端。"
+(defun my/terminal-other-window (&optional arg)
+  "Open or create an integrated terminal in another window."
   (interactive "P")
-  (if (or arg (derived-mode-p 'eat-mode))
-      (eat-other-window nil t)
-    (eat-other-window)))
+  (if (eq system-type 'windows-nt)
+      (let ((buf (save-window-excursion
+                   (eshell (or arg (derived-mode-p 'eshell-mode))))))
+        (switch-to-buffer-other-window buf))
+    (require 'eat)
+    (if (or arg (derived-mode-p 'eat-mode))
+        (eat-other-window nil t)
+      (eat-other-window))))
+
+(global-set-key (kbd "C-c t") #'my/terminal-here)
+(global-set-key (kbd "C-c T") #'my/terminal-other-window)
 
 (use-package eat
   :ensure nil
-  :bind (("C-c t" . my/eat-new-or-toggle)
-         ("C-c T" . my/eat-other-window-new)
-         ("M-j" . avy-goto-char-timer)) ;; 允许在终端内使用 avy
+  :defer t
+  :commands (eat eat-other-window)
+  :bind (:map eat-semi-char-mode-map
+              ("M-j" . avy-goto-char-timer)
+              ("M-o" . ace-window))
   :config
-  (setq eat-kill-buffer-on-exit t)
-  (setq eat-term-name "xterm-256color")
-  (setq eat-enable-directory-tracking t)     ;; 自动跟踪 shell 目录，便于 Emacs 联动
-  (setq eat-enable-shell-prompt-annotation t) ;; 识别 shell 提示符与命令状态
-  ;; 启用 Corfu 支持
+  (setq eat-kill-buffer-on-exit t
+        eat-term-name "xterm-256color"
+        eat-enable-directory-tracking t
+        eat-enable-shell-prompt-annotation t)
   (add-hook 'eat-mode-hook #'corfu-mode))
-;; ----------------------------------------------------------------------
-;; 13. diff-hl: Show Git changes in the fringe
-;; ----------------------------------------------------------------------
+
+;; 14. diff-hl: Git Gutter Indicators (Deferred to first file/dired visit, Daemon-safe TTY/GUI)
 (use-package diff-hl
   :ensure nil
-  :hook ((after-init . global-diff-hl-mode)
-         (dired-mode . diff-hl-dired-mode)
+  :defer t
+  :init
+  (defun my/activate-diff-hl-once ()
+    "Lazily enable `global-diff-hl-mode' on first file or dired buffer."
+    (remove-hook 'find-file-hook #'my/activate-diff-hl-once)
+    (remove-hook 'dired-mode-hook #'my/activate-diff-hl-once)
+    (unless (bound-and-true-p global-diff-hl-mode)
+      (global-diff-hl-mode 1)))
+  (add-hook 'find-file-hook #'my/activate-diff-hl-once)
+  (add-hook 'dired-mode-hook #'my/activate-diff-hl-once)
+  :hook ((dired-mode . diff-hl-dired-mode)
          (magit-post-refresh . diff-hl-magit-post-refresh))
   :config
-  ;; 如果在终端下，自动切换到 margin 模式显示
-  (unless (display-graphic-p)
-    (diff-hl-margin-mode 1)))
+  (defun my/sync-diff-hl-display (&optional frame)
+    "Use margin indicators in terminal frames and fringe indicators in GUI frames."
+    (when (fboundp 'diff-hl-margin-mode)
+      (diff-hl-margin-mode (if (display-graphic-p (or frame (selected-frame))) -1 1))))
+  (my/sync-diff-hl-display)
+  (add-hook 'after-make-frame-functions #'my/sync-diff-hl-display)
+  (add-hook 'window-selection-change-functions #'my/sync-diff-hl-display))
 
-;; ----------------------------------------------------------------------
-;; 14. Ace-window: Better window navigation
-;; ----------------------------------------------------------------------
+;; 15. Ace-window: Fast Window Switching
 (use-package ace-window
   :ensure nil
   :bind (("M-o"   . ace-window)
@@ -315,9 +291,7 @@
   (setq aw-keys '(?a ?s ?d ?f ?g ?h ?j ?k ?l)
         aw-scope 'frame))
 
-;; ----------------------------------------------------------------------
-;; 15. Helpful: A better help system
-;; ----------------------------------------------------------------------
+;; 16. Helpful: Richer Elisp Documentation Buffers
 (use-package helpful
   :ensure nil
   :bind (([remap describe-function] . helpful-callable)
@@ -327,52 +301,45 @@
          ([remap describe-symbol]   . helpful-symbol)
          ("C-c C-d" . helpful-at-point)))
 
-;; ----------------------------------------------------------------------
-;; 17. Dogears: Location history (The modern "Jump Back")
-;; ----------------------------------------------------------------------
+;; 17. Dogears: Automatic Cursor Location History (`M-g L' for list, keeping `M-g l' for Avy line)
 (use-package dogears
   :ensure nil
-  :hook (after-init . dogears-mode)
+  :defer t
+  :init
+  (unless noninteractive
+    (run-with-idle-timer 1.0 nil (lambda () (dogears-mode 1))))
   :bind (("M-g d" . dogears-go)
          ("M-g p" . dogears-prev)
          ("M-g n" . dogears-next)
-         ("M-g l" . dogears-list))
+         ("M-g L" . dogears-list))
   :config
-  (setq dogears-limit 200) ;; 记录最近 200 个位置
-  (setq dogears-idle 1))   ;; 闲置 1 秒后记录当前位置
+  (setq dogears-limit 200
+        dogears-idle 1))
 
-;; 6. Embark: Actions at point (The contextual "Right Click")
-;; 已在 init-completion.el 中配置
-
-;; ----------------------------------------------------------------------
-;; 18. Iedit: Simultaneous editing (Local refactoring)
-;; ----------------------------------------------------------------------
+;; 18. Iedit: Simultaneous Multi-Occurrence Refactoring
 (use-package iedit
   :ensure nil
-  :bind (("C-;" . iedit-mode)    ;; 全文相同符号同时编辑
-         ("C-x r ;" . iedit-rectangle-mode))) ;; 矩形区域编辑
+  :bind (("C-;"     . iedit-mode)
+         ("C-x r ;" . iedit-rectangle-mode)))
 
-;; ----------------------------------------------------------------------
-;; 19. Custom Editing Utilities (Move Lines)
-;; ----------------------------------------------------------------------
+;; 19. Line Transpose Utilities (`M-<up>' / `M-<down>')
 (defun my/move-line-up ()
-  "Move the current line up."
+  "Move the current line up by one line."
   (interactive)
   (transpose-lines 1)
   (forward-line -2))
 
 (defun my/move-line-down ()
-  "Move the current line down."
+  "Move the current line down by one line."
   (interactive)
   (forward-line 1)
   (transpose-lines 1)
   (forward-line -1))
 
-(global-set-key (kbd "M-<up>") 'my/move-line-up)
-(global-set-key (kbd "M-<down>") 'my/move-line-down)
+(global-set-key (kbd "M-<up>")   #'my/move-line-up)
+(global-set-key (kbd "M-<down>") #'my/move-line-down)
 
 (setq scroll-step 1)
-
 
 (provide 'init-misc)
 ;;; init-misc.el ends here
