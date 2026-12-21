@@ -30,7 +30,9 @@
     (setq package-archives
           '(("gnu"    . "https://elpa.gnu.org/packages/")
             ("nongnu" . "https://elpa.nongnu.org/nongnu/")
-            ("melpa"  . "https://melpa.org/packages/")))))
+            ("melpa"  . "https://melpa.org/packages/"))))
+  ;; Keep git-tracked `custom.el' clean of machine-local `package-selected-packages'
+  (advice-add 'package--save-selected-packages :override #'ignore))
 
 ;; 2. Compatibility Layer (`lisp/compat' appended at END of `load-path'!)
 ;;    IMPORTANT: Appending (`t') ensures Emacs 29/30/31 uses its fast built-in
@@ -100,10 +102,16 @@
   (interactive)
   (require 'package)
   (unless package--initialized
-    (package-initialize))
+    (let ((package-quickstart nil)
+          (package-quickstart-file
+           (expand-file-name ".bypass-stale-quickstart" user-emacs-directory)))
+      (package-initialize)))
   (package-quickstart-refresh)
-  (when (file-readable-p my/package-quickstart-file)
-    (byte-compile-file my/package-quickstart-file))
+  (let ((qs-elc (concat my/package-quickstart-file "c")))
+    (when (and (file-readable-p my/package-quickstart-file)
+               (or (not (file-readable-p qs-elc))
+                   (file-newer-than-file-p my/package-quickstart-file qs-elc)))
+      (byte-compile-file my/package-quickstart-file)))
   (message "package-quickstart.el(.elc) index rebuilt."))
 
 ;; 4. Bootstrap `use-package' (built-in on Emacs 29+, fallback for older Emacs)
@@ -163,6 +171,38 @@
         (normal-top-level-add-subdirs-to-load-path))
       (package-activate-all))))
 
+(defun my/package-archives-stale-p (&optional max-age-seconds)
+  "Return non-nil if any ELPA `archive-contents' cache is missing or older than MAX-AGE-SECONDS."
+  (require 'cl-lib)
+  (let ((max-age (or max-age-seconds (* 12 3600))))
+    (or (null package-archive-contents)
+        (cl-some
+         (lambda (archive)
+           (let* ((ac-file (expand-file-name
+                            (format "archives/%s/archive-contents" (car archive))
+                            my/package-user-dir))
+                  (attrs (file-attributes ac-file)))
+             (or (null attrs)
+                 (> (float-time (time-subtract (current-time)
+                                               (file-attribute-modification-time attrs)))
+                    max-age))))
+         package-archives))))
+
+(defun my/package-install-resilient (pkg)
+  "Install PKG from ELPA without touching `custom.el', auto-refreshing stale archive indexes."
+  (require 'package)
+  (unless package--initialized
+    (package-initialize))
+  (when (my/package-archives-stale-p)
+    (message "🔄 ELPA 软件源缓存已过期，正在刷新索引...")
+    (package-refresh-contents))
+  (condition-case nil
+      (package-install pkg 'dont-select)
+    (error
+     (message "🔄 正在强制刷新 ELPA 软件源并重试安装 `%s'..." pkg)
+     (package-refresh-contents)
+     (package-install pkg 'dont-select))))
+
 (defun my/invoke-lazy-command (cmd module)
   "Load MODULE and interactively invoke CMD, self-healing stale cache or missing ELPA packages."
   (require module)
@@ -184,11 +224,9 @@
         (user-error "未找到命令 `%s'（插件 `%s' 尚未安装；离线环境请从联网机器同步 elpa/）"
                     cmd pkg))
        ((y-or-n-p (format "插件 `%s' 尚未安装，是否立即从 ELPA 在线安装并启用？" pkg))
-        (require 'package)
-        (unless package--initialized (package-initialize))
-        (unless package-archive-contents (package-refresh-contents))
-        (package-install pkg)
-        (my/package-quickstart-rebuild)
+        (my/package-install-resilient pkg)
+        (unless noninteractive
+          (run-with-idle-timer 2.0 nil #'my/package-quickstart-rebuild))
         (load (symbol-name module) nil t)
         (if (commandp cmd)
             (call-interactively cmd)
@@ -221,7 +259,7 @@
           (if (assq pkg package-archive-contents)
               (condition-case err
                   (progn
-                    (package-install pkg)
+                    (package-install pkg 'dont-select)
                     (setq installed (1+ installed)))
                 (error
                  (push (cons pkg (error-message-string err)) skipped)))
