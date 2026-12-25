@@ -46,8 +46,15 @@
 (defvar-local my/markdown-table--revealed-bounds nil
   "Cons `(BEG-MARKER . END-MARKER)' of the table currently revealed for editing.")
 
-(defvar-local my/markdown-table--last-width nil
-  "Last width used by `my/markdown-table-render-buffer'.")
+(defvar-local my/markdown-table--last-state nil
+  "Last `(WIDTH GUI-P TEXT-SCALE)' state used by `my/markdown-table-render-buffer'.")
+
+(defun my/markdown-table--display-frame ()
+  "Return a frame displaying the current buffer, or the selected frame."
+  (if-let* ((win (or (get-buffer-window (current-buffer) nil)
+                     (get-buffer-window (current-buffer) 'visible))))
+      (window-frame win)
+    (selected-frame)))
 
 (defun my/markdown-table--unescape-pipes (s)
   "Replace GFM escaped pipes `\\|' in S with literal `|'."
@@ -55,7 +62,8 @@
 
 (defun my/markdown-table--target-width ()
   "Return safe target character width for rendered tables in current buffer."
-  (let* ((win (get-buffer-window (current-buffer)))
+  (let* ((win (or (get-buffer-window (current-buffer) nil)
+                  (get-buffer-window (current-buffer) 'visible)))
          (win-w (if win (window-body-width win) 120))
          (fill-w (if (and (bound-and-true-p visual-fill-column-mode)
                           (numberp visual-fill-column-width))
@@ -148,64 +156,123 @@ When HEADER-P is non-nil, emphasize plain text and code spans as header text."
                      right)))
     (propertize bar 'face 'markdown-markup-face)))
 
-(defun my/markdown-table--format-row (indent cells col-widths aligns &optional header-p)
-  "Format CELLS with COL-WIDTHS and ALIGNS into box-drawn visual lines."
+(defun my/markdown-table--pixel-width (str)
+  "Return pixel width of STR, respecting buffer face remappings on Emacs 30+."
+  (if (>= emacs-major-version 30)
+      (string-pixel-width str (current-buffer))
+    (string-pixel-width str)))
+
+(defun my/markdown-table--col-pixel-bounds (indent col-widths)
+  "Return a list of `(START-PX . BAR-PX)' pixel bounds for COL-WIDTHS.
+Must be called with the target GUI frame selected."
+  (let ((prefix (propertize (concat indent "┌") 'face 'markdown-markup-face))
+        (num-cols (length col-widths))
+        (i 0)
+        bounds)
+    (dolist (w col-widths)
+      (let ((start-px (my/markdown-table--pixel-width prefix)))
+        (setq prefix (concat prefix
+                             (propertize (make-string (+ w 2) ?─)
+                                         'face 'markdown-markup-face)))
+        (let ((bar-px (my/markdown-table--pixel-width prefix)))
+          (setq prefix (concat prefix
+                               (propertize (if (= i (1- num-cols)) "┐" "┬")
+                                           'face 'markdown-markup-face)))
+          (push (cons start-px bar-px) bounds)))
+      (setq i (1+ i)))
+    (nreverse bounds)))
+
+(defun my/markdown-table--format-row (indent cells col-widths aligns &optional header-p col-px-specs sp-px)
+  "Format CELLS with COL-WIDTHS and ALIGNS into box-drawn visual lines.
+When COL-PX-SPECS is non-nil (GUI pixel-aligned mode), emit `:align-to'
+pixel stretches using each column's `(START-PX . BAR-PX)' bounds and
+SP-PX (pixel width of a single space)."
   (let* ((markdown-table-wrap--strip-markup t)
          (num-cols (length col-widths))
          (padded (append cells (make-list (max 0 (- num-cols (length cells))) "")))
-         (gui-p (display-graphic-p))
-         (px-check-p (and gui-p (fboundp 'string-pixel-width)))
-         (cw (when px-check-p (frame-char-width)))
+         (space-px (if (and sp-px (> sp-px 0)) sp-px 1))
+         (px-specs (or col-px-specs (make-list num-cols nil)))
          (styled-cols
           (cl-mapcar
-           (lambda (cell w)
+           (lambda (cell w px-spec)
              (let* ((wrap-w w)
                     (lines (mapcar (lambda (l) (my/markdown-table--style-cell-line l header-p))
                                    (markdown-table-wrap-cell (or cell "") wrap-w))))
-               ;; Guard against CJK font rescaling (>2x ASCII width) pushing borders in GUI
-               (when (and px-check-p cw (> cw 0))
-                 (let ((target-px (* w cw))
+               ;; Guard against CJK/fallback fonts pushing past column pixel bounds in GUI
+               (when (and px-spec (fboundp 'string-pixel-width))
+                 (let ((target-px (max space-px (- (- (cdr px-spec) (car px-spec)) (* 2 space-px))))
+                       (max-px (apply #'max 0 (mapcar #'my/markdown-table--pixel-width lines)))
                        (iter 0))
-                   (while (and (< iter 4) (> wrap-w 4)
-                               (> (apply #'max 0 (mapcar #'string-pixel-width lines))
-                                  target-px))
-                     (let* ((max-px (apply #'max 0 (mapcar #'string-pixel-width lines)))
-                            (excess (max 1 (ceiling (/ (- max-px target-px) (float cw))))))
-                       (setq wrap-w (max 4 (- wrap-w excess))
+                   (while (and (< iter 4) (> wrap-w 2) (> max-px target-px))
+                     (let ((excess (max 1 (ceiling (/ (- max-px target-px) (float space-px))))))
+                       (setq wrap-w (max 2 (- wrap-w excess))
                              lines (mapcar (lambda (l) (my/markdown-table--style-cell-line l header-p))
                                            (markdown-table-wrap-cell (or cell "") wrap-w))
+                             max-px (apply #'max 0 (mapcar #'my/markdown-table--pixel-width lines))
                              iter (1+ iter))))))
                lines))
-           padded col-widths))
+           padded col-widths px-specs))
          (max-h (apply #'max 1 (mapcar #'length styled-cols)))
-         (indent-w (string-width indent))
          (vbar (propertize "│" 'face 'markdown-markup-face))
          out-lines)
     (dotimes (line-idx max-h)
-      (let ((col-pos (+ indent-w 1))
-            (segs (list vbar indent)))
+      (let ((segs (list vbar indent)))
         (dotimes (col-idx num-cols)
           (let* ((w (nth col-idx col-widths))
                  (align (nth col-idx aligns))
                  (s (or (nth line-idx (nth col-idx styled-cols)) ""))
-                 (vis-w (string-width s))
-                 (pad (max 0 (- w vis-w)))
-                 (bar-col (+ col-pos w 2))
-                 (left-sp (pcase align
-                            ('right (make-string (1+ pad) ?\s))
-                            ('center (make-string (1+ (/ pad 2)) ?\s))
-                            (_ " ")))
-                 (right-sp (if gui-p
-                               (propertize " " 'display (list 'space :align-to bar-col))
-                             (pcase align
-                               ('right " ")
-                               ('center (make-string (1+ (- pad (/ pad 2))) ?\s))
-                               (_ (make-string (1+ pad) ?\s))))))
-            (push left-sp segs)
-            (push s segs)
-            (push right-sp segs)
-            (push vbar segs)
-            (setq col-pos (1+ bar-col))))
+                 (vis-w (if (fboundp 'markdown-table-wrap--display-width)
+                            (markdown-table-wrap--display-width s)
+                          (string-width s)))
+                 (pad (max 0 (- w vis-w))))
+            (if col-px-specs
+                (let* ((px-spec (nth col-idx col-px-specs))
+                       (start-px (car px-spec))
+                       (bar-px (cdr px-spec)))
+                  (if (string-empty-p s)
+                      (push (propertize (make-string (+ w 2) ?\s)
+                                        'display (list 'space :align-to (list bar-px)))
+                            segs)
+                    (let* ((s-px (my/markdown-table--pixel-width s))
+                           (target-px (max 0 (- (- bar-px start-px) (* 2 space-px))))
+                           (left-sp
+                            (pcase align
+                              ('right
+                               (let ((left-x (max (+ start-px space-px)
+                                                  (- bar-px space-px s-px))))
+                                 (propertize (make-string (1+ pad) ?\s)
+                                             'display (list 'space :align-to (list left-x)))))
+                              ('center
+                               (let ((left-x (+ start-px space-px
+                                                (/ (max 0 (- target-px s-px)) 2))))
+                                 (propertize (make-string (1+ (/ pad 2)) ?\s)
+                                             'display (list 'space :align-to (list left-x)))))
+                              (_ " ")))
+                           (right-sp
+                            (pcase align
+                              ('right
+                               (propertize " " 'display (list 'space :align-to (list bar-px))))
+                              ('center
+                               (propertize (make-string (1+ (- pad (/ pad 2))) ?\s)
+                                           'display (list 'space :align-to (list bar-px))))
+                              (_
+                               (propertize (make-string (1+ pad) ?\s)
+                                           'display (list 'space :align-to (list bar-px)))))))
+                      (push left-sp segs)
+                      (push s segs)
+                      (push right-sp segs))))
+              (let ((left-sp (pcase align
+                               ('right (make-string (1+ pad) ?\s))
+                               ('center (make-string (1+ (/ pad 2)) ?\s))
+                               (_ " ")))
+                    (right-sp (pcase align
+                                ('right " ")
+                                ('center (make-string (1+ (- pad (/ pad 2))) ?\s))
+                                (_ (make-string (1+ pad) ?\s)))))
+                (push left-sp segs)
+                (push s segs)
+                (push right-sp segs)))
+            (push vbar segs)))
         (push (apply #'concat (nreverse segs)) out-lines)))
     (mapconcat #'identity (nreverse out-lines) "\n")))
 
@@ -229,6 +296,31 @@ When HEADER-P is non-nil, emphasize plain text and code spans as header text."
     (dolist (bounds seen-bounds)
       (my/markdown-table--detach-bounds bounds))))
 
+(defun my/markdown-table--on-modify (ov after-p _beg _end &optional _len)
+  "Reveal the raw Markdown table when its text is edited."
+  (when after-p
+    (let ((inhibit-modification-hooks t))
+      (when-let* ((bounds (overlay-get ov 'my-md-table-bounds))
+                  (mb (car bounds))
+                  (me (cdr bounds))
+                  (tbeg (and (markerp mb) (marker-buffer mb) (marker-position mb)))
+                  (tend (and (markerp me) (marker-buffer me) (marker-position me))))
+        (my/markdown-table--detach-bounds my/markdown-table--revealed-bounds)
+        (let ((new-bounds (cons (copy-marker tbeg nil) (copy-marker tend t))))
+          (my/markdown-table-clear-overlays tbeg tend)
+          (setq my/markdown-table--revealed-bounds new-bounds))))))
+
+(defun my/markdown-table--make-overlay (beg end bounds)
+  "Create a box-drawing table overlay on BEG..END sharing BOUNDS."
+  (let ((ov (make-overlay beg end)))
+    (overlay-put ov 'my-md-table t)
+    (overlay-put ov 'my-md-table-bounds bounds)
+    (overlay-put ov 'evaporate t)
+    (overlay-put ov 'modification-hooks (list #'my/markdown-table--on-modify))
+    (overlay-put ov 'insert-in-front-hooks (list #'my/markdown-table--on-modify))
+    (overlay-put ov 'insert-behind-hooks (list #'my/markdown-table--on-modify))
+    ov))
+
 (defun my/markdown-table--render-region (beg end width)
   "Render a single GFM pipe table in BEG..END at target WIDTH using overlays."
   (when (and (< beg end)
@@ -242,7 +334,10 @@ When HEADER-P is non-nil, emphasize plain text and code spans as header text."
            (rows (nth 2 parsed))
            (num-cols (length headers)))
       (when (> num-cols 0)
-        (let* ((indent (save-excursion
+        (let* ((frame (my/markdown-table--display-frame))
+               (gui-p (display-graphic-p frame))
+               (px-p (and gui-p (fboundp 'string-pixel-width)))
+               (indent (save-excursion
                          (goto-char beg)
                          (if (looking-at "^[ \t]*")
                              (match-string-no-properties 0)
@@ -253,50 +348,61 @@ When HEADER-P is non-nil, emphasize plain text and code spans as header text."
                (top-border (my/markdown-table--border-line indent col-widths "┌" "┬" "┐"))
                (mid-border (my/markdown-table--border-line indent col-widths "├" "┼" "┤"))
                (bot-border (my/markdown-table--border-line indent col-widths "└" "┴" "┘"))
-               (rendered-header (my/markdown-table--format-row
-                                 indent headers col-widths aligns t))
-               (rendered-rows (mapcar (lambda (row)
-                                        (my/markdown-table--format-row
-                                         indent row col-widths aligns nil))
-                                      rows))
+               (rendered-pair
+                (if px-p
+                    (with-selected-frame frame
+                      (let ((col-px-specs (my/markdown-table--col-pixel-bounds indent col-widths))
+                            (sp-px (max 1 (my/markdown-table--pixel-width " "))))
+                        (cons
+                         (my/markdown-table--format-row
+                          indent headers col-widths aligns t col-px-specs sp-px)
+                         (mapcar (lambda (row)
+                                   (my/markdown-table--format-row
+                                    indent row col-widths aligns nil col-px-specs sp-px))
+                                 rows))))
+                  (cons
+                   (my/markdown-table--format-row indent headers col-widths aligns t)
+                   (mapcar (lambda (row)
+                             (my/markdown-table--format-row indent row col-widths aligns nil))
+                           rows))))
+               (rendered-header (car rendered-pair))
+               (rendered-rows (cdr rendered-pair))
                (wrapped-p (cl-some (lambda (s) (string-search "\n" s)) rendered-rows))
                (bounds (cons (copy-marker beg nil) (copy-marker end t)))
                (row-idx 0))
           (my/markdown-table-clear-overlays beg end)
           (save-excursion
             (goto-char beg)
-            ;; Line 1: header
-            (let ((ov (make-overlay (line-beginning-position) (line-end-position))))
-              (overlay-put ov 'my-md-table t)
-              (overlay-put ov 'my-md-table-bounds bounds)
-              (overlay-put ov 'evaporate t)
+            ;; Line 1: header (use display "" + after-string so nested :align-to works)
+            (let ((ov (my/markdown-table--make-overlay
+                       (line-beginning-position) (line-end-position) bounds)))
               (overlay-put ov 'before-string (concat top-border "\n"))
-              (overlay-put ov 'display rendered-header))
+              (overlay-put ov 'display "")
+              (overlay-put ov 'after-string rendered-header))
             ;; Line 2: separator
             (when (zerop (forward-line 1))
-              (let ((ov (make-overlay (line-beginning-position) (line-end-position))))
-                (overlay-put ov 'my-md-table t)
-                (overlay-put ov 'my-md-table-bounds bounds)
-                (overlay-put ov 'evaporate t)
-                (overlay-put ov 'display mid-border)
-                (when (null rendered-rows)
-                  (overlay-put ov 'after-string (concat "\n" bot-border)))))
+              (let ((ov (my/markdown-table--make-overlay
+                         (line-beginning-position) (line-end-position) bounds)))
+                (overlay-put ov 'display "")
+                (overlay-put ov 'after-string
+                             (if (null rendered-rows)
+                                 (concat mid-border "\n" bot-border)
+                               mid-border))))
             ;; Lines 3..N: data rows
             (let ((total-rows (length rendered-rows)))
               (while (and (< row-idx total-rows)
                           (zerop (forward-line 1))
                           (<= (point) end))
                 (let* ((row-str (nth row-idx rendered-rows))
-                       (disp (if (and wrapped-p (> row-idx 0))
-                                 (concat mid-border "\n" row-str)
-                               row-str))
-                       (ov (make-overlay (line-beginning-position) (line-end-position))))
-                  (overlay-put ov 'my-md-table t)
-                  (overlay-put ov 'my-md-table-bounds bounds)
-                  (overlay-put ov 'evaporate t)
-                  (overlay-put ov 'display disp)
-                  (when (= row-idx (1- total-rows))
-                    (overlay-put ov 'after-string (concat "\n" bot-border))))
+                       (ov (my/markdown-table--make-overlay
+                            (line-beginning-position) (line-end-position) bounds)))
+                  (when (and wrapped-p (> row-idx 0))
+                    (overlay-put ov 'before-string (concat mid-border "\n")))
+                  (overlay-put ov 'display "")
+                  (overlay-put ov 'after-string
+                               (if (= row-idx (1- total-rows))
+                                   (concat row-str "\n" bot-border)
+                                 row-str)))
                 (setq row-idx (1+ row-idx))))))))))
 
 (defun my/markdown-table-render-buffer (&optional beg end)
@@ -329,7 +435,9 @@ When HEADER-P is non-nil, emphasize plain text and code spans as header text."
                     (unless (markdown-table-wrap-inside-code-fence-p tbeg)
                       (my/markdown-table--render-region tbeg tend width))))
               (forward-line 1)))))
-      (setq my/markdown-table--last-width width))))
+      (let* ((gui-p (display-graphic-p (my/markdown-table--display-frame)))
+             (scale (if (boundp 'text-scale-mode-amount) text-scale-mode-amount 0)))
+        (setq my/markdown-table--last-state (list width gui-p scale))))))
 
 (defun my/markdown-table--expand-table-bounds (beg end)
   "Return expanded `(BEG . END)' covering contiguous pipe-table lines around BEG..END."
@@ -366,33 +474,55 @@ When HEADER-P is non-nil, emphasize plain text and code spans as header text."
               (bounds (overlay-get ov 'my-md-table-bounds))
               (tbeg (marker-position (car bounds)))
               (tend (marker-position (cdr bounds))))
+    (my/markdown-table--detach-bounds my/markdown-table--revealed-bounds)
     (let ((new-bounds (cons (copy-marker tbeg nil) (copy-marker tend t))))
       (my/markdown-table-clear-overlays tbeg tend)
       (setq my/markdown-table--revealed-bounds new-bounds))))
 
+(defun my/markdown-table-toggle ()
+  "Toggle rendered box-drawing view for the Markdown table at point."
+  (interactive)
+  (cond
+   ((cl-find-if (lambda (o) (overlay-get o 'my-md-table))
+                (overlays-in (line-beginning-position)
+                             (min (point-max) (1+ (line-end-position)))))
+    (my/markdown-table--reveal-at-point))
+   ((save-excursion
+      (beginning-of-line)
+      (looking-at-p "^[ \t]*|"))
+    (when my/markdown-table--revealed-bounds
+      (my/markdown-table--detach-bounds my/markdown-table--revealed-bounds)
+      (setq my/markdown-table--revealed-bounds nil))
+    (let ((bounds (my/markdown-table--expand-table-bounds (point) (point))))
+      (my/markdown-table-render-buffer (car bounds) (cdr bounds))))
+   (t
+    (my/markdown-table-render-buffer))))
+
 (defun my/markdown-table--auto-reveal ()
-  "Auto-reveal raw table syntax while editing a table; re-render on exit."
+  "Re-render a revealed table once point leaves it.
+Cursor movement alone keeps rendered tables intact; raw source is
+revealed when editing inside a table or via `my/markdown-table-toggle'."
   (when (and (not buffer-read-only)
-             (bound-and-true-p markdown-hide-markup))
-    (let ((pt (point)))
-      (if (and (consp my/markdown-table--revealed-bounds)
-               (marker-buffer (car my/markdown-table--revealed-bounds))
-               (marker-buffer (cdr my/markdown-table--revealed-bounds)))
-          (let ((rbeg (marker-position (car my/markdown-table--revealed-bounds)))
-                (rend (marker-position (cdr my/markdown-table--revealed-bounds))))
-            (unless (and (<= rbeg pt) (<= pt rend))
-              (let ((expanded (my/markdown-table--expand-table-bounds rbeg rend)))
-                (my/markdown-table--detach-bounds my/markdown-table--revealed-bounds)
-                (setq my/markdown-table--revealed-bounds nil)
-                (my/markdown-table-render-buffer (car expanded) (cdr expanded)))
-              (my/markdown-table--reveal-at-point)))
-        (my/markdown-table--reveal-at-point)))))
+             (bound-and-true-p markdown-hide-markup)
+             (consp my/markdown-table--revealed-bounds)
+             (marker-buffer (car my/markdown-table--revealed-bounds))
+             (marker-buffer (cdr my/markdown-table--revealed-bounds)))
+    (let ((pt (point))
+          (rbeg (marker-position (car my/markdown-table--revealed-bounds)))
+          (rend (marker-position (cdr my/markdown-table--revealed-bounds))))
+      (unless (and (<= rbeg pt) (<= pt rend))
+        (let ((expanded (my/markdown-table--expand-table-bounds rbeg rend)))
+          (my/markdown-table--detach-bounds my/markdown-table--revealed-bounds)
+          (setq my/markdown-table--revealed-bounds nil)
+          (my/markdown-table-render-buffer (car expanded) (cdr expanded)))))))
 
 (defun my/markdown-table--on-window-change ()
-  "Re-render Markdown tables when target column width changes."
+  "Re-render Markdown tables when width, frame type, or text scale changes."
   (when (bound-and-true-p markdown-hide-markup)
-    (let ((w (my/markdown-table--target-width)))
-      (unless (eql w my/markdown-table--last-width)
+    (let ((state (list (my/markdown-table--target-width)
+                       (display-graphic-p (my/markdown-table--display-frame))
+                       (if (boundp 'text-scale-mode-amount) text-scale-mode-amount 0))))
+      (unless (equal state my/markdown-table--last-state)
         (let ((had-reveal (and (consp my/markdown-table--revealed-bounds)
                                (marker-buffer (car my/markdown-table--revealed-bounds)))))
           (when had-reveal
@@ -406,7 +536,7 @@ When HEADER-P is non-nil, emphasize plain text and code spans as header text."
   "Clear table overlays and revealed markers when leaving Markdown mode."
   (my/markdown-table--detach-bounds my/markdown-table--revealed-bounds)
   (setq my/markdown-table--revealed-bounds nil
-        my/markdown-table--last-width nil)
+        my/markdown-table--last-state nil)
   (my/markdown-table-clear-overlays))
 
 (defun my/markdown-table--after-toggle-markup (&rest _)
@@ -414,9 +544,9 @@ When HEADER-P is non-nil, emphasize plain text and code spans as header text."
   (when (derived-mode-p 'markdown-mode)
     (if (bound-and-true-p markdown-hide-markup)
         (progn
-          (my/markdown-table-render-buffer)
-          (when (not buffer-read-only)
-            (my/markdown-table--reveal-at-point)))
+          (my/markdown-table--detach-bounds my/markdown-table--revealed-bounds)
+          (setq my/markdown-table--revealed-bounds nil)
+          (my/markdown-table-render-buffer))
       (my/markdown-table--cleanup))))
 
 (defun my/markdown-toggle-view-mode ()
@@ -463,6 +593,7 @@ When HEADER-P is non-nil, emphasize plain text and code spans as header text."
   ;; Non-destructive box-drawing table overlays + auto-reveal while editing
   (add-hook 'post-command-hook #'my/markdown-table--auto-reveal nil t)
   (add-hook 'window-configuration-change-hook #'my/markdown-table--on-window-change nil t)
+  (add-hook 'text-scale-mode-hook #'my/markdown-table--on-window-change nil t)
   (add-hook 'change-major-mode-hook #'my/markdown-table--cleanup nil t)
   (add-hook 'after-revert-hook #'my/markdown-table-render-buffer nil t)
   (when (bound-and-true-p markdown-hide-markup)
@@ -514,7 +645,8 @@ When HEADER-P is non-nil, emphasize plain text and code spans as header text."
   :bind
   (:map markdown-mode-map
         ("C-c C-v" . my/markdown-toggle-view-mode)
-        ("C-c C-r" . markdown-toggle-markup-hiding))
+        ("C-c C-r" . markdown-toggle-markup-hiding)
+        ("C-c C-x C-k" . my/markdown-table-toggle))
   (:map markdown-view-mode-map
         ("e" . my/markdown-toggle-view-mode)
         ("j" . next-line)

@@ -220,7 +220,7 @@
   ;; Pixel-aligned Org tables require graphical font metrics; skip in CLI (`-nw')
   (add-hook 'org-mode-hook
             (lambda ()
-              (when (my/gui-p)
+              (when (display-graphic-p)
                 (valign-mode 1)))))
 
 ;; --- 10. Org-Download: 截图与剪贴板贴图 (相对路径 ./images/) ---
@@ -294,14 +294,49 @@
 (use-package denote
   :ensure nil
   :if (locate-library "denote")
-  :commands (denote denote-open-or-create denote-link denote-rename-file)
+  :commands (denote denote-template denote-open-or-create denote-link denote-rename-file)
   :bind (("C-c n d" . denote))
   :config
   (setq denote-directory (expand-file-name "denote" (or (bound-and-true-p org-directory) "~/org"))
         denote-known-keywords '("tech" "emacs" "rtl" "uvm" "linux" "note")
         denote-infer-keywords t
         denote-sort-keywords t
-        denote-file-type 'org)
+        denote-file-type 'org
+        denote-prompts '(title keywords template)
+        denote-templates
+        `((concept . ,(concat "* 一句话结论\n\n\n"
+                              "* 为什么需要它（背景与痛点）\n\n\n"
+                              "* 核心对比 / 关键参数\n"
+                              "| 维度 | 方案 A | 方案 B |\n"
+                              "|------+--------+--------|\n"
+                              "|      |        |        |\n\n"
+                              "* 权衡与取舍（适用边界）\n"
+                              "- 收益：\n"
+                              "- 代价：\n\n"
+                              "* 待确认问题\n"
+                              "- [ ] \n"))
+          (source  . ,(concat "* 一句话结论\n\n\n"
+                              "* 触发路径 / 调用链\n"
+                              "#+begin_src mermaid :file images/flow.svg\n"
+                              "flowchart LR\n"
+                              "  A[入口] --> B[核心处理] --> C[结果]\n"
+                              "#+end_src\n\n"
+                              "* 关键源码与设计意图\n"
+                              "#+begin_src systemverilog\n\n"
+                              "#+end_src\n"
+                              "- 为什么这样设计：\n\n"
+                              "* 验证 / 使用注意点\n"
+                              "- \n\n"
+                              "* 待确认问题\n"
+                              "- [ ] \n"))
+          (debug   . ,(concat "* 现象与报错\n\n\n"
+                              "* 根因定位\n"
+                              "- 排查过程：\n"
+                              "- 根本原因：\n\n"
+                              "* 解决方案\n\n\n"
+                              "* 复盘与防再犯\n"
+                              "- 下次先查什么：\n"))
+          (plain   . "")))
   (make-directory denote-directory t)
   (denote-rename-buffer-mode 1))
 
