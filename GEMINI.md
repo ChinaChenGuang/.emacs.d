@@ -12,7 +12,10 @@
 ### 🔍 现代补全堆栈 (Vertico + Consult + Corfu)
 - **Vertico + Orderless + Marginalia**: 极简高效的垂直补全、多关键词模糊过滤与实时元数据展示。
 - **Consult + Embark**: 高性能全局 Ripgrep 搜索、缓冲区/符号导航与 `C-.` 上下文动作菜单。
-- **Corfu + Cape**: 极速行内补全弹窗；GUI 与 Emacs 31+ 终端 (`tty-child-frames`) 原生支持悬浮弹窗，旧版终端自动优雅回退至 Consult 行内补全。
+- **Corfu + Cape + Eglot 多源智能代码补全 (在线/离线全适配)**:
+  - **零联网图标与悬浮文档**: 启用 `corfu-history`（频率/最近排序）、`corfu-popupinfo`（侧边悬浮文档/模板预览）与基于本地内置 `Symbols Nerd Font Mono` 的补全类型图标（终端自动降级 3 字符彩色徽标，绝不联网拉取 SVG）；GUI 与 Emacs 31+ 终端 (`tty-child-frames`) 原生悬浮弹窗，旧版终端优雅回退至 Consult。
+  - **纯本地离线多源融合**: 在 `prog-mode` 下自动融合 **Eglot LSP（检测到本地二进制自动启用，Verilog/SV 在存在 `verible.filelist` 时自动启用） + YASnippet 代码模板 + SystemVerilog/UVM/Tcl/SDC 等全语言关键字 + 工程 `TAGS` 符号 + 同模式跨 Buffer `dabbrev` + 文件路径 (`cape-file`)**，即使在无网无 LSP 的离线服务器也能开箱即用。
+- **三级级联函数与定义跳转 (在线/离线零配置)**: `M-.` / `M-?` 自动按 **Eglot LSP → 工程 `TAGS` → Dumb-Jump (`ripgrep` / `grep`)** 三级级联查找定义与引用，支持 `.v`/`.vh`/`.sv`/`.svh`、Tcl/QEL/SDC、C/C++/SystemC、Python、Rust、Perl、Bash、Lua、Go 等 60+ 语言；配合 `Consult-Xref` 实时预览、`M-,` / `C-M-,` 历史往返、`M-g i` / `M-g I` / `C-c i` 函数大纲跳转与 `M-g [` / `M-g ]` 函数首尾移动。
 
 ### 🎨 深度语法支持 (Tree-sitter)
 - **原生 AST 加速**: 借助 Emacs 29/30/31 原生 **Tree-sitter**（`treesit-enabled-modes` + `treesit-major-mode-remap-alist`），开启 4 级精细语法高亮（`treesit-font-lock-level = 4`），并通过 `treesit-fold` 提供多语言 AST 折叠（非 TS 自动回退 `hs-minor-mode`）。
@@ -76,19 +79,23 @@
 | `C-x t t` / `C-x t p` | 切换下个 / 上个工作区标签 (GUI 亦可用 `M-[` / `M-]`) |
 | `C-c C-t` | 切换背景透明度 (90% ⇄ 100%) |
 | `C-c t` / `C-c T` | 集成终端：Linux/macOS 为 Eat，Windows 原生回退 Eshell (当前 / 另开窗口) |
-| `C-c v` | Verilog 控制中心 (AUTO展开 / Verible格式化 / 纯Elisp工程索引生成) |
-| `C-c l` | 原生 LSP 操作前缀 (`r` 重命名 / `a` 代码操作 / `f` 格式化) |
+| `C-c v` | Verilog 控制中心 (AUTO展开 / ETAGS 索引 / Verible格式化 / `e` 开关 LSP) |
+| `C-c l` | 原生 LSP 操作前缀 (`e` 启动 / `q` 关闭 / `r` 重命名 / `a` 代码操作 / `f` 格式化 / `d` 文档) |
+| `C-c p` | 手动代码补全菜单 (`p` 补全 / `f` 文件路径 / `s` 代码片段 / `k` 关键字 / `t` TAGS / `d` 跨文件词 / `l` 整行) |
 | `C-c z` | 代码折叠（优先 Tree-sitter AST，自动回退 HideShow：`z`/`TAB` 切换 / `c` 折 / `o` 展 / `O` 递归展 / `a` 全折 / `A` 全展） |
 | `M-s r` / `M-s l` | 全局 Ripgrep 搜索 / 当前 Buffer 搜索 (Consult line) |
 | `M-i` / `M-n` / `M-p` | 符号手动高亮 (Symbol Overlay) 及前后跳转 |
 | `M-j` / `M-s j` / `M-g l` | Avy 快速跳转 (计时跳转 / 单字符跳转 / 行跳转) |
+| `M-.` / `C-x 4 .` | 跳转到函数/模块/符号定义：当前窗口 / 另开分屏（LSP → TAGS → Dumb-Jump 自动级联） |
+| `M-,` / `C-M-,` / `M-?` | 跳回上一位置 / 向前恢复跳转 / 查找所有调用与引用 (Consult-Xref 预览) |
+| `M-g i` / `M-g I` / `C-c i` | 文件内函数大纲直跳 / 跨 Buffer 函数搜索 / 左侧函数大纲树侧边栏 |
+| `M-g [` / `M-g ]` | 跳至上一个 / 下一个函数定义首尾 (`C-M-a` / `C-M-e`) |
 | `M-g d` / `M-g L` | 光标历史回溯与列表 (Dogears) |
-| `M-g i` | 跳转到符号 (Consult Imenu) |
 | `C-x b` / `C-x j` | 切换缓冲区 (Consult buffer) / 跳转当前文件所在目录 (Dired) |
 | `C-x g` / `C-x u` | 打开 Magit (Git Status) / 可视化撤销树 (Vundo) |
 | `C-c a` / `C-c n f` | Org-mode 议程看板 / Org-Roam 笔记查找与新建 |
 | `C-c x` | 快速切换网络代理 (开启时在状态栏显示延迟) |
-| `C-.` | Embark 上下文智能操作 (右键菜单) |
+| `C-.` / `C-;` (`C-c .`) | Embark 上下文智能操作 / 默认智能动作 (右键菜单) |
 | `C->` / `C-<` / `C-c C-<` | 多光标：选中下个 / 上个 / 全部相同符号 |
 
 ---

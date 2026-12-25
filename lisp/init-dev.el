@@ -45,22 +45,254 @@
         imenu-list-auto-resize t       ; 自动根据内容微调宽度
         imenu-list-focus-after-activation t))
 
-;; 6. Eglot: 原生现代化语言服务器客户端 (Emacs 29+ 官方标配)
-;; 极简高效、零外部侵入，与 Corfu 补全、Consult 导航和 Xref 完美融合
+;; 6. Eglot: 原生现代化语言服务器客户端 (Emacs 29+ 官方标配，纯本地进程通信，完全支持离线环境)
+;; 极简高效、零外部侵入，与 Corfu + Cape 多源补全、Consult 导航和 Xref 完美融合
+(defcustom my/verilog-auto-lsp 'filelist
+  "When to auto-start Eglot in Verilog/SystemVerilog buffers:
+`filelist' (only when a `verible.filelist' exists in project),
+`always' (whenever a local SV LSP binary is found), or nil (manual only)."
+  :type '(choice (const :tag "When verible.filelist exists" filelist)
+                 (const :tag "Always when server binary exists" always)
+                 (const :tag "Manual only (C-c v e / C-c l e)" nil))
+  :group 'convenience)
+
+(defun my/any-executable-p (&rest progs)
+  "Return non-nil if any executable in PROGS exists on `exec-path'."
+  (cl-some #'executable-find progs))
+
+(defun my/eglot-maybe-enable ()
+  "Auto-enable Eglot only for local buffers when a matching LSP binary is installed.
+Never prompts or errors on offline servers lacking LSP binaries."
+  (when (and buffer-file-name
+             (not noninteractive)
+             (not (file-remote-p default-directory)))
+    (cond
+     ((derived-mode-p 'c-mode 'c-ts-mode 'c++-mode 'c++-ts-mode)
+      (when (my/any-executable-p "clangd" "ccls")
+        (eglot-ensure)))
+     ((derived-mode-p 'python-mode 'python-ts-mode)
+      (when (my/any-executable-p "basedpyright-langserver" "pyright-langserver" "pylsp" "ruff")
+        (eglot-ensure)))
+     ((derived-mode-p 'rust-mode 'rust-ts-mode)
+      (when (my/any-executable-p "rust-analyzer")
+        (eglot-ensure)))
+     ((derived-mode-p 'go-ts-mode)
+      (when (my/any-executable-p "gopls")
+        (eglot-ensure)))
+     ((derived-mode-p 'lua-mode 'lua-ts-mode)
+      (when (my/any-executable-p "lua-language-server")
+        (eglot-ensure)))
+     ((derived-mode-p 'toml-ts-mode 'conf-toml-mode)
+      (when (my/any-executable-p "taplo")
+        (eglot-ensure)))
+     ((derived-mode-p 'yaml-mode 'yaml-ts-mode)
+      (when (my/any-executable-p "yaml-language-server")
+        (eglot-ensure)))
+     ((derived-mode-p 'sh-mode 'bash-ts-mode)
+      ;; Never run bash-language-server on csh/tcsh scripts
+      (when (and (not (string-match-p "\\.[tc]*csh\\(rc\\)?\\'" buffer-file-name))
+                 (not (memq (bound-and-true-p sh-shell) '(csh tcsh)))
+                 (my/any-executable-p "bash-language-server"))
+        (eglot-ensure)))
+     ((derived-mode-p 'verilog-mode 'verilog-ts-mode)
+      (when (and my/verilog-auto-lsp
+                 (my/any-executable-p "verible-verilog-ls" "svlangserver" "veridian")
+                 (or (eq my/verilog-auto-lsp 'always)
+                     (and (eq my/verilog-auto-lsp 'filelist)
+                          (locate-dominating-file default-directory "verible.filelist"))))
+        (eglot-ensure))))))
+
 (use-package eglot
   :ensure nil
   :defer t
-  :bind (:map eglot-mode-map
-              ("C-c l r" . eglot-rename)
-              ("C-c l a" . eglot-code-actions)
-              ("C-c l f" . eglot-format))
+  :init
+  (dolist (hook '(c-mode-hook c-ts-mode-hook
+                  c++-mode-hook c++-ts-mode-hook
+                  python-mode-hook python-ts-mode-hook
+                  rust-mode-hook rust-ts-mode-hook
+                  go-ts-mode-hook
+                  lua-mode-hook lua-ts-mode-hook
+                  toml-ts-mode-hook conf-toml-mode-hook
+                  yaml-mode-hook yaml-ts-mode-hook
+                  sh-mode-hook bash-ts-mode-hook
+                  verilog-mode-hook verilog-ts-mode-hook))
+    (add-hook hook #'my/eglot-maybe-enable))
+  :bind (("C-c l e" . eglot)
+         :map eglot-mode-map
+         ("C-c l r" . eglot-rename)
+         ("C-c l a" . eglot-code-actions)
+         ("C-c l f" . eglot-format)
+         ("C-c l d" . eldoc-doc-buffer)
+         ("C-c l q" . eglot-shutdown))
   :config
   ;; 关闭庞大的事件历史日志，换取超大工程下的极致性能
-  (setq eglot-events-buffer-size 0)
-  ;; 非阻塞异步连接，避免后台卡死输入
-  (setq eglot-sync-connect nil)
-  ;; 配合 Eldoc 单行或紧凑展示悬停文档
-  (setq eldoc-echo-area-use-multiline-p 3))
+  (setq eglot-events-buffer-size 0
+        ;; 非阻塞异步连接，避免后台卡死输入
+        eglot-sync-connect nil
+        ;; 最后一个受管缓冲区关闭时自动释放后台 LSP 进程
+        eglot-autoshutdown t
+        eglot-send-changes-idle-time 0.25
+        ;; 避免 LSP 实时打断手动缩进排版
+        eglot-ignored-server-capabilities '(:documentOnTypeFormattingProvider)
+        ;; 配合 Eldoc 紧凑展示悬停文档
+        eldoc-echo-area-use-multiline-p 3)
+
+  ;; 显式注册多语言本地 LSP 服务（离线环境只要二进制在 ~/.emacs.d/bin 或 PATH 中即可直接工作）
+  (when (fboundp 'eglot-alternatives)
+    (add-to-list 'eglot-server-programs
+                 `((verilog-mode verilog-ts-mode)
+                   . ,(eglot-alternatives '("verible-verilog-ls" "svlangserver" "veridian"))))
+    (add-to-list 'eglot-server-programs
+                 `((c-mode c-ts-mode c++-mode c++-ts-mode)
+                   . ,(eglot-alternatives
+                       '(("clangd" "--background-index" "--clang-tidy"
+                          "--completion-style=detailed" "--header-insertion=never")
+                         "ccls"))))
+    (add-to-list 'eglot-server-programs
+                 `((python-mode python-ts-mode)
+                   . ,(eglot-alternatives
+                       '(("basedpyright-langserver" "--stdio")
+                         ("pyright-langserver" "--stdio")
+                         "pylsp"
+                         ("ruff" "server")))))
+    (add-to-list 'eglot-server-programs
+                 '((toml-ts-mode conf-toml-mode) . ("taplo" "lsp" "stdio"))))
+
+  ;; Eglot + Cape 融合：开启 LSP 后依然保留 YASnippet、TAGS、跨 Buffer Dabbrev 与路径补全
+  (defun my/eglot-capf-setup ()
+    "Fuse Eglot LSP completion with YASnippet, TAGS, Dabbrev, and file paths."
+    (if (and (fboundp 'eglot-managed-p) (eglot-managed-p))
+        (when (fboundp 'cape-capf-super)
+          (setq-local completion-at-point-functions
+                      (list #'cape-file
+                            (cape-capf-super
+                             (cape-capf-buster #'eglot-completion-at-point)
+                             #'my/yasnippet-capf
+                             #'my/tags-capf
+                             #'cape-dabbrev))))
+      (when (fboundp 'my/setup-prog-capf)
+        (my/setup-prog-capf))))
+  (add-hook 'eglot-managed-mode-hook #'my/eglot-capf-setup))
+
+;; 6.5 三级级联函数/定义跳转系统 (Eglot LSP → 工程 TAGS → Dumb-Jump Ripgrep，100% 离线可用)
+(use-package dumb-jump
+  :ensure nil
+  :if (locate-library "dumb-jump")
+  :defer t
+  :init
+  ;; 挂载到全局 xref 后端链路末尾 (depth 95)，作为 Eglot/ETAGS 之外的零配置离线兜底
+  (add-hook 'xref-backend-functions #'dumb-jump-xref-activate 95)
+  :config
+  (setq dumb-jump-prefer-searcher 'rg
+        dumb-jump-aggressive nil
+        dumb-jump-quiet t
+        dumb-jump-rg-search-args
+        "--pcre2 --type-add \"cpp:*.sc\" --type-add \"cpp:*.systemc\"")
+
+  ;; 1) 补齐 Emacs 29/30/31 Tree-sitter 模式与 Verilog/Perl 别名
+  (dolist (alias '(("verilog"       . "systemverilog")
+                   ("verilog-ts"    . "systemverilog")
+                   ("c-ts"          . "c++")
+                   ("c++-ts"        . "c++")
+                   ("python-ts"     . "python")
+                   ("rust-ts"       . "rust")
+                   ("bash-ts"       . "shell")
+                   ("lua-ts"        . "lua")
+                   ("go-ts"         . "go")
+                   ("typescript-ts" . "typescript")
+                   ("tsx-ts"        . "typescript")
+                   ("cperl"         . "perl")))
+    (setf (alist-get (car alias) dumb-jump-language-aliases-alist nil nil #'equal)
+          (cdr alias)))
+
+  ;; 2) 修复上游 `.v` 被误识别为 Coq 的问题，并补充 `.vh` 与 EDA Tcl (.qel/.sdc/.xdc/.itcl/.exp) 扩展名
+  (setq dumb-jump-language-file-exts
+        (cl-loop for entry in dumb-jump-language-file-exts
+                 unless (and (equal (plist-get entry :language) "coq")
+                             (equal (plist-get entry :ext) "v"))
+                 collect (if (equal (plist-get entry :language) "tcl")
+                             (plist-put (copy-sequence entry) :rgtype nil)
+                           entry)))
+  (dolist (ext-entry
+           '((:language "systemverilog" :ext "v"    :agtype "verilog" :rgtype "verilog")
+             (:language "systemverilog" :ext "vh"   :agtype "verilog" :rgtype "verilog")
+             (:language "tcl"           :ext "qel"  :agtype nil       :rgtype nil)
+             (:language "tcl"           :ext "sdc"  :agtype nil       :rgtype nil)
+             (:language "tcl"           :ext "xdc"  :agtype nil       :rgtype nil)
+             (:language "tcl"           :ext "itcl" :agtype nil       :rgtype nil)
+             (:language "tcl"           :ext "exp"  :agtype nil       :rgtype nil)))
+    (add-to-list 'dumb-jump-language-file-exts ext-entry))
+
+  ;; 3) 增强 SystemVerilog/Verilog (module/interface/package/function/task/typedef/`define) 与 Tcl proc 跳转规则
+  (dolist (rule
+           '((:language "systemverilog" :type "type"
+              :supports ("ag" "grep" "rg" "ug" "git-grep")
+              :regex "^\\s*(?:module|macromodule|interface|package|program|checker|primitive)\\s+(?:automatic\\s+|static\\s+)?\\bJJJ\\b")
+             (:language "systemverilog" :type "variable"
+              :supports ("ag" "grep" "rg" "ug" "git-grep")
+              :regex "^\\s*`define\\s+\\bJJJ\\b")
+             (:language "systemverilog" :type "function"
+              :supports ("ag" "rg" "ug" "git-grep")
+              :regex "\\bfunction\\b[^;\\(]*\\bJJJ\\b\\s*(?:\\(|;)")
+             (:language "systemverilog" :type "function"
+              :supports ("ag" "rg" "ug" "git-grep")
+              :regex "\\btask\\b[^;\\(]*\\bJJJ\\b\\s*(?:\\(|;)")
+             (:language "systemverilog" :type "type"
+              :supports ("ag" "rg" "ug" "git-grep")
+              :regex "\\btypedef\\b[^;]*\\bJJJ\\b\\s*;")
+             (:language "tcl" :type "function"
+              :supports ("ag" "rg" "ug" "git-grep")
+              :regex "^\\s*proc\\s+(?:::)?(?:[A-Za-z0-9_]+::)*\\bJJJ\\b")))
+    (push rule dumb-jump-find-rules)))
+
+(defun my/xref--call-with-dumb-jump-fallback (xref-fn)
+  "Invoke XREF-FN via active backend, cascading to `dumb-jump' if primary returns empty."
+  (when (fboundp 'my/ensure-project-tags-silent)
+    (my/ensure-project-tags-silent))
+  (if current-prefix-arg
+      (call-interactively xref-fn)
+    (let* ((backend (xref-find-backend))
+           (ident (or (and backend (xref-backend-identifier-at-point backend))
+                      (thing-at-point 'symbol t))))
+      (if (not ident)
+          (call-interactively xref-fn)
+        (if (locate-library "dumb-jump")
+            (condition-case err
+                (funcall xref-fn ident)
+              (user-error
+               (require 'dumb-jump)
+               (if (eq backend 'dumb-jump)
+                   (signal (car err) (cdr err))
+                 (let ((xref-backend-functions (list #'dumb-jump-xref-activate)))
+                   (funcall xref-fn ident)))))
+          (funcall xref-fn ident))))))
+
+(defun my/xref-find-definitions ()
+  "Jump to definition with 3-tier cascade: Eglot LSP -> ETAGS -> Dumb-Jump (ripgrep)."
+  (interactive)
+  (my/xref--call-with-dumb-jump-fallback #'xref-find-definitions))
+
+(defun my/xref-find-definitions-other-window ()
+  "Jump to definition in another window with 3-tier cascade (LSP -> ETAGS -> Dumb-Jump)."
+  (interactive)
+  (my/xref--call-with-dumb-jump-fallback #'xref-find-definitions-other-window))
+
+(defun my/xref-find-references ()
+  "Find references with 3-tier cascade: Eglot LSP -> ETAGS -> Dumb-Jump (ripgrep)."
+  (interactive)
+  (my/xref--call-with-dumb-jump-fallback #'xref-find-references))
+
+;; 全局函数/定义跳转快捷键 (全语言统一，在线/离线一致)
+(global-set-key (kbd "M-.")     #'my/xref-find-definitions)
+(global-set-key (kbd "C-x 4 .") #'my/xref-find-definitions-other-window)
+(global-set-key (kbd "C-c l o") #'my/xref-find-definitions-other-window)
+(global-set-key (kbd "M-?")     #'my/xref-find-references)
+(global-set-key (kbd "M-,")     #'xref-go-back)
+(when (fboundp 'xref-go-forward)
+  (global-set-key (kbd "C-M-,") #'xref-go-forward))
+;; 当前文件内按函数/块首尾快速上下跳转
+(global-set-key (kbd "M-g [")   #'beginning-of-defun)
+(global-set-key (kbd "M-g ]")   #'end-of-defun)
 
 ;; 7. Treesit-fold: 基于 Tree-sitter AST 的现代代码折叠（含 HideShow 离线兜底）
 (defun my/treesit-fold-gui-indicators ()

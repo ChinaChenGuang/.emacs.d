@@ -149,7 +149,7 @@
     doom-themes doom-modeline nerd-icons ligature minions keycast
     rainbow-delimiters rainbow-mode highlight-indent-guides breadcrumb
     pdf-tools popper magit yasnippet yasnippet-snippets flycheck apheleia
-    imenu-list treesit-fold dape smartparens avy crux expand-region
+    imenu-list dumb-jump treesit-fold dape smartparens avy crux expand-region
     multiple-cursors symbol-overlay vundo wgrep eat diff-hl ace-window
     helpful dogears iedit verilog-ts-mode rust-mode yaml-mode jinja2-mode
     markdown-mode markdown-table-wrap visual-fill-column org-appear

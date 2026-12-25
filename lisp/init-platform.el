@@ -57,7 +57,8 @@
 ;; Common user-local & OS package manager binary directories (zero-subprocess fast sync)
 (my/add-exec-paths
  (append
-  (list (expand-file-name "~/.local/bin")
+  (list (expand-file-name "~/bin")
+        (expand-file-name "~/.local/bin")
         (expand-file-name "~/.cargo/bin")
         (expand-file-name "~/go/bin"))
   (when my/is-mac

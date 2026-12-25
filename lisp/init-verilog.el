@@ -569,19 +569,12 @@ With prefix argument (C-u), prompt for the project directory."
   (my/verilog--run-gen-tags (my/verilog--project-root) filelist))
 
 (defun my/verilog-xref-find-definitions ()
-  "Jump to SystemVerilog definition using etags (or Eglot if active).
-Prompts to generate TAGS if none is found in the current project."
+  "Jump to SystemVerilog/Verilog definition via 3-tier cascade: Eglot -> ETAGS -> Dumb-Jump."
   (interactive)
   (my/verilog-sync-tags-table)
-  (let ((eglot-active (and (fboundp 'eglot-managed-p) (eglot-managed-p)))
-        (tags-ready (and tags-file-name (file-readable-p tags-file-name))))
-    (cond
-     ((or eglot-active tags-ready)
-      (call-interactively #'xref-find-definitions))
-     ((y-or-n-p "当前工程未找到 TAGS 文件，是否立即用 etags 生成？ ")
-      (my/verilog-generate-tags))
-     (t
-      (message "已取消跳转（可随时按 C-c v t 生成 TAGS）")))))
+  (if (fboundp 'my/xref-find-definitions)
+      (call-interactively #'my/xref-find-definitions)
+    (call-interactively #'xref-find-definitions)))
 
 (dolist (feat '(verilog-mode verilog-ts-mode))
   (with-eval-after-load feat
@@ -591,7 +584,14 @@ Prompts to generate TAGS if none is found in the current project."
       (define-key map (kbd "C-c C-t") #'my/toggle-transparency)
       (define-key map (kbd "M-.") #'my/verilog-xref-find-definitions)
       (define-key map (kbd "M-,") #'xref-go-back)
-      (define-key map (kbd "M-?") #'xref-find-references))))
+      (define-key map (kbd "M-?") #'my/xref-find-references))))
+
+(defun my/verilog-toggle-eglot ()
+  "Toggle Eglot LSP (Verible / svlangserver) for the current Verilog/SV buffer."
+  (interactive)
+  (if (and (fboundp 'eglot-managed-p) (eglot-managed-p))
+      (call-interactively #'eglot-shutdown)
+    (call-interactively #'eglot)))
 
 ;; ----------------------------------------------------------------------
 ;; Verilog Control Center (Transient)
@@ -610,6 +610,7 @@ Prompts to generate TAGS if none is found in the current project."
      ("d" "Delete AUTOs" verilog-delete-auto)
      ("i" "Inject AUTOs" verilog-inject-auto)]
     ["--- Code Quality & LSP ---"
+     ("e" "Toggle Eglot LSP" my/verilog-toggle-eglot)
      ("l" "Flycheck List" flycheck-list-errors)
      ("v" "Verilator Lint" (lambda () (interactive) (compile "verilator --lint-only -Wall %f")))
      ("f" "Format Code (Verible)" my/verilog-format)
